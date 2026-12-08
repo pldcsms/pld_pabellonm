@@ -613,7 +613,7 @@ function borrarClavesApp(alm) {
   borrar.forEach(function(k){ alm.removeItem(k); });
 }
 var GRAPH   = 'https://graph.microsoft.com/v1.0';
-var SCOPES  = ['User.Read','Sites.ReadWrite.All','Files.ReadWrite.All'];
+var SCOPES  = ['User.Read','Sites.ReadWrite.All','Files.ReadWrite'];
 // Mail.Send se solicita por separado (consentimiento incremental) solo al enviar correo,
 // para no bloquear el login mientras un admin de Entra otorga el consentimiento.
 var SCOPES_MAIL = ['Mail.Send'];
@@ -1688,7 +1688,7 @@ window.onload = function() {
     App.cuenta = cuentas[0];
     msalApp.acquireTokenSilent({scopes:SCOPES, account:App.cuenta, forceRefresh:true})
       .then(function(r){ App.token=r.accessToken; iniciarApp(); })
-      .catch(function(){ msalApp.acquireTokenRedirect({scopes:SCOPES, account:App.cuenta, prompt:'consent'}); });
+      .catch(function(){ msalApp.acquireTokenRedirect({scopes:SCOPES, account:App.cuenta}); });
   }).catch(function(e){ console.error('MSAL error:',e); });
 };
 
