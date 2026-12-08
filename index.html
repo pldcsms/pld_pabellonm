@@ -6,8 +6,8 @@
 <title>PLD Pabellón M</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0C447C">
-<!-- Apariencia elegida en este navegador: se aplica antes de pintar para que no parpadee -->
-<script>try{if(localStorage.getItem('pld_ui')==='nueva')document.documentElement.setAttribute('data-ui','nueva');}catch(e){}</script>
+<!-- Apariencia: nueva por omision; clasica solo si se eligio en este navegador. Se aplica antes de pintar para que no parpadee -->
+<script>document.documentElement.setAttribute('data-ui','nueva');try{if(localStorage.getItem('pld_ui')==='clasica')document.documentElement.removeAttribute('data-ui');}catch(e){}</script>
 <meta name="application-name" content="PLD Pabellón M">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -349,10 +349,10 @@ body.cam-abierta{overflow:hidden}
   .ent-pie .btn{justify-content:center;min-height:44px}
 }
 
-/* ══ Apariencia nueva (opcional) ═══════════════════════════════════════
+/* ══ Apariencia nueva (omision) ═══════════════════════════════════════
    Capa aparte: solo aplica con <html data-ui="nueva">, que pone el boton de
    apariencia de la barra superior (alternarApariencia; se recuerda por navegador).
-   Sin ese atributo la aplicacion se ve exactamente como siempre.
+   Es la apariencia por omision; sin ese atributo se ve la clasica.
    Para retirarla: borrar de aqui al final de la hoja de estilos. */
 .nav-ico,.kpis,.tb-txt,.ficha-etapas,.ficha-lat{display:none}
 .tb-btn{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);color:#fff;padding:4px 10px;border-radius:6px;font-size:12px;line-height:1.4;cursor:pointer;font-family:var(--f)}
@@ -2791,15 +2791,15 @@ var NAV_ICONOS = {
   capacitacion: '<path d="M2 9.5 12 5l10 4.5-10 4.5z"/><path d="M6 11.5V16c1.6 1.4 3.6 2 6 2s4.4-.6 6-2v-4.5"/>',
   config:       '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'
 };
-// Apariencia de la interfaz: clasica (por omision) o nueva. Se recuerda por navegador y no
+// Apariencia de la interfaz: nueva (por omision) o clasica. Se recuerda por navegador y no
 // toca datos ni configuracion: solo pone o quita el atributo data-ui de <html>, que es lo
 // que enciende la capa de estilos "Apariencia nueva" de la hoja de estilos.
 function alternarApariencia() {
   var raiz = document.documentElement;
   var nueva = raiz.getAttribute('data-ui') !== 'nueva';
   if (nueva) raiz.setAttribute('data-ui', 'nueva'); else raiz.removeAttribute('data-ui');
-  try { if (nueva) localStorage.setItem('pld_ui', 'nueva'); else localStorage.removeItem('pld_ui'); } catch(e) {}
-  toast(nueva ? 'Apariencia nueva activada. El mismo boton regresa a la clasica.' : 'Apariencia clasica restaurada.');
+  try { localStorage.setItem('pld_ui', nueva ? 'nueva' : 'clasica'); } catch(e) {}
+  toast(nueva ? 'Apariencia nueva activada. El mismo boton regresa a la clasica.' : 'Apariencia clasica activada. El mismo boton regresa a la nueva.');
 }
 // El cajon de la barra lateral solo existe en movil; en escritorio la barra
 // siempre esta a la vista y este boton ni se muestra.
