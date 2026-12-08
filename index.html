@@ -1682,7 +1682,7 @@ window.onload = function() {
       App.cuenta = resp.account; App.token = resp.accessToken;
       iniciarApp(); return;
     }
-    var cuentas = msalApp.getAllAccounts();
+    var cuentas = cuentasPropias();
     if (!cuentas.length) return;
     if (sesionGuardadaVencida()) { cerrarSesion(); return; }
     App.cuenta = cuentas[0];
@@ -1691,6 +1691,14 @@ window.onload = function() {
       .catch(function(){ msalApp.acquireTokenRedirect({scopes:SCOPES, account:App.cuenta}); });
   }).catch(function(e){ console.error('MSAL error:',e); });
 };
+
+// Las apps publicadas en este mismo origen comparten la lista de cuentas de MSAL en el
+// navegador. Solo cuentan las del tenant de esta app: asi no se toma la cuenta de otra.
+function cuentasPropias() {
+  if (!msalApp || !msalApp.getAllAccounts) return [];
+  var inquilino = MSAL_CONFIG.auth.authority.split('/').pop().toLowerCase();
+  return msalApp.getAllAccounts().filter(function(c){ return String((c && c.tenantId) || '').toLowerCase() === inquilino; });
+}
 
 function loginMicrosoft() {
   if (!initMsal()) return;
@@ -1701,7 +1709,7 @@ function loginMicrosoft() {
 function cerrarSesion() {
   // La apariencia elegida es una preferencia del navegador, no un dato de sesion: se conserva al salir.
   var limpiar = function(){ try { var ui = localStorage.getItem('pld_ui'); borrarClavesApp(localStorage); borrarClavesApp(sessionStorage); if (ui) localStorage.setItem('pld_ui', ui); } catch(e) {} };
-  var cuenta = App.cuenta || (msalApp && msalApp.getAllAccounts && msalApp.getAllAccounts()[0]) || null;
+  var cuenta = App.cuenta || cuentasPropias()[0] || null;
   if (msalApp && cuenta) {
     msalApp.logoutRedirect({
       account: cuenta,
