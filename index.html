@@ -453,7 +453,7 @@ html[data-ui="nueva"] .phdr .btn{white-space:nowrap}
   html[data-ui="nueva"] #brand-entidad{color:var(--tx3)!important;font-size:11px!important}
   /* el menu de modulos baja de la barra superior a un riel fijo a la izquierda */
   html[data-ui="nueva"] #nav-bar{position:fixed;left:0;top:0;bottom:0;width:var(--rw);height:auto;flex:none;flex-direction:column;gap:2px;padding:14px 8px;background:var(--az);overflow-x:hidden;overflow-y:auto}
-  html[data-ui="nueva"] #nav-bar::before{content:"";flex-shrink:0;width:36px;height:36px;margin:0 auto 12px;border-radius:10px;background:rgba(255,255,255,.14) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='white' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z'/%3E%3C/svg%3E") center/20px no-repeat}
+  html[data-ui="nueva"] #nav-bar::before{content:"";flex-shrink:0;width:36px;height:36px;margin:0 auto 12px;border-radius:10px;background:url("icons/escudo-nav.png") center/30px no-repeat}
   html[data-ui="nueva"] .nav-item{flex-direction:column;justify-content:center;gap:5px;height:auto;min-height:58px;flex-shrink:0;padding:8px 2px;border-bottom:0;border-radius:10px;font-size:10.5px;font-weight:500;line-height:1.15;text-align:center;color:rgba(255,255,255,.72);transition:background .15s,color .15s}
   html[data-ui="nueva"] .nav-item:hover{background:rgba(255,255,255,.1);color:#fff}
   html[data-ui="nueva"] .nav-item.on{background:rgba(255,255,255,.18);color:#fff}
@@ -501,8 +501,8 @@ html[data-ui="nueva"] .phdr .btn{white-space:nowrap}
 <div id="login-screen">
   <div id="login-ct">
     <div class="login-box">
-      <div style="width:44px;height:44px;border-radius:var(--r);background:var(--az);display:flex;align-items:center;justify-content:center;margin:0 auto 16px">
-        <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"/></svg>
+      <div style="display:flex;justify-content:center;margin:0 auto 14px">
+        <img src="icons/escudo.png" width="48" height="57" alt="">
       </div>
       <div style="font-size:20px;font-weight:700;margin-bottom:4px">PLD Pabellón M</div>
       <div style="font-size:13px;color:var(--tx2);margin-bottom:24px">Programa de Cumplimiento PLD/FT<br>Pabellón M</div>
@@ -1768,7 +1768,7 @@ function mostrarSelectorEntidad() {
   document.getElementById('login-ct').innerHTML =
     '<div class="ent-box">'
     +'<div class="ent-cab">'
-    +'<div style="width:40px;height:40px;border-radius:var(--r);background:var(--az);display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"/></svg></div>'
+    +'<div style="flex-shrink:0;display:flex"><img src="icons/escudo.png" width="36" height="43" alt=""></div>'
     +'<div><div style="font-size:16px;font-weight:700">PLD Pabellón M</div>'
     +'<div style="font-size:12px;color:var(--tx3)">Selecciona la entidad a operar</div></div>'
     +(conBuscador ? '<input class="inp" type="search" placeholder="Buscar entidad" aria-label="Buscar entidad" oninput="filtrarSelectorEntidad(this.value)">' : '')
