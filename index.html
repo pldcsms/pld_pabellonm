@@ -2145,7 +2145,9 @@ function iniciarApp() {
       try { ultima = localStorage.getItem(CLAVE_APP+'entidad_ultima'); } catch(e) {}
       var valida = ultima && ENTIDADES.some(function(e){ return e.id === ultima; })
         && (!App.entidadesPermitidas || App.entidadesPermitidas.indexOf(ultima) >= 0);
-      if (valida) seleccionarEntidad(ultima); else mostrarSelectorEntidad();
+      // 10 dic 2026: solo los administradores entran directo a la ultima entidad;
+      // supervisores y usuarios pasan siempre por el selector.
+      if (valida && App.rol === 'admin') seleccionarEntidad(ultima); else mostrarSelectorEntidad();
     } else {
       App.entidadActual = ENTIDADES[0];
       var be2 = document.getElementById('brand-entidad');
