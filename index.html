@@ -21302,9 +21302,9 @@ function _fmtFechaCampo(v){
   return s; // ya es texto (año suelto, DD/MM/AAAA, etc.)
 }
 
-// Carga y parsea ambos archivos hacia App._scrData (cache en memoria por sesión).
-function cargarListasScreening(cb, forzar) {
-  if (App._scrData && !forzar) { if(cb) cb(App._scrData); return; }
+// Lee y parsea los dos Excel de PEP Manager; entrega el arreglo de listas
+// (sin normalizar). Es la parte lenta: abrir los .xlsx congela la pagina.
+function _scrLeerExcel(cb) {
   cargarSheetJS(function(){
     var listas = {}; // lista_origen -> {id, nombre, categoria, _datos:[]}
     function pushEntrada(id, nombre, categoria, ent){
@@ -21358,21 +21358,184 @@ function cargarListasScreening(cb, forzar) {
               notas:String(r.notas||'').trim() });
           });
         }
-        var arr = Object.keys(listas).map(function(k){ return listas[k]; });
-        var total = arr.reduce(function(s,l){ return s + l._datos.length; }, 0);
-        // Solo cachear si realmente cargó datos; si vino vacío, dejar null para reintentar
+        // Segundo argumento: que libros se pudieron leer (la copia JSON solo se
+        // guarda si se leyeron todos los que existen).
+        cb(Object.keys(listas).map(function(k){ return listas[k]; }), { int: !!wbInt, pep: !!wbDb });
+      });
+    });
+  });
+}
+
+// ── Copia en JSON de las listas de screening (10 dic 2026) ─────────────
+// Abrir los dos Excel es lo que mas tarda. La primera sesion que los abre
+// despues de que cambian guarda lo ya procesado como JSON comprimido en la
+// misma carpeta, marcado con la version (cTag) de cada Excel. Las siguientes
+// sesiones, de cualquier usuario o computadora, comparan esa version (una
+// consulta ligera) y, si coincide, leen el JSON en lugar de los Excel. Ante
+// cualquier falla se leen los Excel como siempre.
+var SCR_CACHE_FILE = 'listas_screening_cache.json.gz';
+var SCR_CACHE_VER  = 1;   // subirlo si cambia la forma de las entradas
+
+function _urlArchivoScr(nombre) {
+  return GRAPH+'/sites/'+App.siteId+'/drive/root:/'+_rutaEnc(SCR_CARPETA_OD)+'/'+encodeURIComponent(nombre);
+}
+function _scrGzipSoportado() {
+  return typeof CompressionStream === 'function' && typeof DecompressionStream === 'function'
+    && typeof Response === 'function' && typeof Blob === 'function';
+}
+function _scrTotalEntradas(arr) {
+  return (arr || []).reduce(function(s, l){ return s + ((l && l._datos) ? l._datos.length : 0); }, 0);
+}
+// Version de los dos Excel ('v1|cTag|cTag') y las marcas de cada uno. ver es
+// null si no se pudo saber o si no existe ninguno: entonces no hay copia que valga.
+function scrVersionListas(cb) {
+  var tags = {}, pend = 2, fallo = false;
+  [PEPM_FILE_INT, PEPM_FILE_PEP].forEach(function(f){
+    graph('GET', _urlArchivoScr(f) + '?$select=cTag,eTag', null, function(d){
+      if (d && !d.error) tags[f] = d.cTag || d.eTag || '';
+      else if (d && d.error && d.error.code === 'itemNotFound') tags[f] = '';
+      else fallo = true;
+      if (--pend) return;
+      if (fallo || (!tags[PEPM_FILE_INT] && !tags[PEPM_FILE_PEP])) { cb(null, tags); return; }
+      cb(['v' + SCR_CACHE_VER, tags[PEPM_FILE_INT], tags[PEPM_FILE_PEP]].join('|'), tags);
+    });
+  });
+}
+// Formato compacto de la copia. Cada lista guarda los nombres de campo una
+// sola vez ('campos') y cada fila como:
+//   arreglo -> registro con exactamente esos campos, en ese orden;
+//   texto   -> alias del ultimo registro principal (mismos datos, otro nombre);
+//   objeto  -> registro tal cual (cualquier forma distinta; no se pierde nada).
+// Sin esto la copia pesaba ~150 MB sin comprimir: cada alias repetia todos
+// los datos de su registro y cada valor llevaba el nombre de su campo.
+function _scrMismasClaves(ks, campos) {
+  if (!campos || ks.length !== campos.length) return false;
+  for (var i = 0; i < ks.length; i++) if (ks[i] !== campos[i]) return false;
+  return true;
+}
+// El alias a repite al principal p salvo nombre: claves de a =
+// [nombre, nombre_principal, esAlias, ...resto de p] con los mismos valores.
+function _scrEsAliasDe(a, p) {
+  if (!p || a.esAlias !== true || a.nombre_principal !== p.nombre) return false;
+  var ka = Object.keys(a), kp = Object.keys(p);
+  if (kp[0] !== 'nombre' || ka.length !== kp.length + 2) return false;
+  if (ka[0] !== 'nombre' || ka[1] !== 'nombre_principal' || ka[2] !== 'esAlias') return false;
+  for (var i = 1; i < kp.length; i++) if (ka[i + 2] !== kp[i] || a[kp[i]] !== p[kp[i]]) return false;
+  return true;
+}
+function _scrCompactarLista(l) {
+  var campos = null, filas = [], p = null;
+  l._datos.forEach(function(e){
+    if (_scrEsAliasDe(e, p)) { filas.push(e.nombre); return; }
+    var ks = Object.keys(e);
+    if (!campos && e.esAlias !== true) campos = ks;
+    if (e.esAlias !== true && _scrMismasClaves(ks, campos)) {
+      filas.push(campos.map(function(k){ return e[k]; })); p = e; return;
+    }
+    filas.push(e); if (e.esAlias !== true) p = e;
+  });
+  return { id: l.id, nombre: l.nombre, categoria: l.categoria, activa: l.activa, campos: campos || [], filas: filas };
+}
+// Inverso exacto de _scrCompactarLista (mismas claves, mismo orden).
+function _scrExpandirLista(l) {
+  var c = l.campos || [], datos = [], p = null;
+  (l.filas || []).forEach(function(f){
+    var e, i;
+    if (typeof f === 'string') {
+      if (!p) throw new Error('alias sin registro principal');
+      var kp = Object.keys(p);
+      e = { nombre: f, nombre_principal: p.nombre, esAlias: true };
+      for (i = 1; i < kp.length; i++) e[kp[i]] = p[kp[i]];
+    } else if (Array.isArray(f)) {
+      e = {}; for (i = 0; i < c.length; i++) e[c[i]] = f[i]; p = e;
+    } else {
+      e = f; if (e.esAlias !== true) p = e;
+    }
+    datos.push(e);
+  });
+  return { id: l.id, nombre: l.nombre, categoria: l.categoria, activa: l.activa, _datos: datos };
+}
+// Arma la copia por partes (una por lista) para no crear un solo texto gigante.
+// Llamarla ANTES de _scrPublicarListas: la copia no debe llevar _norm.
+function _scrPartesCopia(ver, arr) {
+  var partes = ['{"version":' + JSON.stringify(ver) + ',"generado":' + JSON.stringify(new Date().toISOString()) + ',"listas":['];
+  arr.forEach(function(l, i){ partes.push((i ? ',' : '') + JSON.stringify(_scrCompactarLista(l))); });
+  partes.push(']}');
+  return partes;
+}
+// cb(listas) si la copia existe y es de la misma version; si no, cb(null).
+function scrLeerCache(ver, cb) {
+  if (!ver || !_scrGzipSoportado()) { cb(null); return; }
+  fetch(_urlArchivoScr(SCR_CACHE_FILE) + ':/content', {headers:{'Authorization':'Bearer '+App.token}})
+    .then(function(r){ if (!r.ok) throw new Error('http ' + r.status); return r.blob(); })
+    .then(function(b){ return new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).text(); })
+    .then(function(txt){
+      var o = JSON.parse(txt); txt = null;
+      if (!o || o.version !== ver || !Array.isArray(o.listas)) {
+        console.log('[PEPM] la copia JSON es de otra version de los Excel; se leen los Excel');
+        cb(null); return;
+      }
+      var listas = o.listas.map(_scrExpandirLista);
+      if (!_scrTotalEntradas(listas)) { cb(null); return; }
+      cb(listas);
+    })
+    .catch(function(e){ console.log('[PEPM] sin copia JSON utilizable (' + e.message + '); se leen los Excel'); cb(null); });
+}
+// Guarda la copia en segundo plano. Sin permiso de escritura no pasa nada:
+// la siguiente sesion con permiso la guardara.
+function scrGuardarCache(partes) {
+  if (!partes || !_scrGzipSoportado()) return;
+  new Response(new Blob(partes).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
+    .then(function(buf){
+      return fetch(_urlArchivoScr(SCR_CACHE_FILE) + ':/content', {method:'PUT',
+        headers:{'Authorization':'Bearer '+App.token,'Content-Type':'application/octet-stream'}, body: buf})
+        .then(function(r){
+          if (!r.ok) throw new Error('http ' + r.status);
+          console.log('[PEPM] copia JSON guardada (' + Math.round(buf.byteLength / 1024) + ' KB)');
+        });
+    })
+    .catch(function(e){ console.warn('[PEPM] no se pudo guardar la copia JSON:', e.message); });
+}
+// Precalcula el nombre normalizado y el mapa IDF (frecuencia de documento
+// por token) y deja las listas en memoria para la sesion.
+function _scrPublicarListas(arr) {
+  var df = {}, N = 0;
+  arr.forEach(function(l){ l._datos.forEach(function(e){
+    var nn = scrNorm(e.nombre); e._norm = nn; N++;
+    var vistos = {};
+    nn.split(' ').forEach(function(t){ if (t.length > 2 && !vistos[t]) { vistos[t] = 1; df[t] = (df[t]||0) + 1; } });
+  }); });
+  App._scrTokenDF = df; App._scrTotalDocs = N;
+  App._scrData = arr; App._scrDataFecha = new Date();
+}
+
+// Carga las listas hacia App._scrData (en memoria por sesion): de la copia
+// JSON si esta al dia; si no, de los Excel, y deja la copia para los demas.
+function cargarListasScreening(cb, forzar) {
+  if (App._scrData && !forzar) { if(cb) cb(App._scrData); return; }
+  var t0 = Date.now();
+  scrVersionListas(function(ver, tags){
+    scrLeerCache(ver, function(copia){
+      if (copia) {
+        _scrPublicarListas(copia);
+        console.log('[PEPM] listas cargadas de la copia JSON:', _scrTotalEntradas(copia), 'registros en', Date.now() - t0, 'ms');
+        if (cb) cb(App._scrData);
+        return;
+      }
+      _scrLeerExcel(function(arr, leidos){
+        var total = _scrTotalEntradas(arr);
+        // Solo se publica (y se copia) si realmente cargo datos; si vino
+        // vacio, App._scrData queda en null para reintentar.
         if (total > 0) {
-          // Precalcular nombre normalizado y construir mapa IDF (frecuencia de documento por token)
-          var df = {}, N = 0;
-          arr.forEach(function(l){ l._datos.forEach(function(e){
-            var nn = scrNorm(e.nombre); e._norm = nn; N++;
-            var vistos = {};
-            nn.split(' ').forEach(function(t){ if (t.length > 2 && !vistos[t]) { vistos[t] = 1; df[t] = (df[t]||0) + 1; } });
-          }); });
-          App._scrTokenDF = df; App._scrTotalDocs = N;
-          App._scrData = arr; App._scrDataFecha = new Date();
+          // Copia solo si se leyo cada Excel que existe: una lectura parcial no
+          // debe quedar guardada para los demas. Las partes se arman ANTES de
+          // normalizar: la copia no lleva _norm.
+          var completo = (leidos.int || !tags[PEPM_FILE_INT]) && (leidos.pep || !tags[PEPM_FILE_PEP]);
+          var partes = (ver && completo) ? _scrPartesCopia(ver, arr) : null;
+          _scrPublicarListas(arr);
+          scrGuardarCache(partes);
         }
-        console.log('[PEPM] listas cargadas:', total, 'registros');
+        console.log('[PEPM] listas cargadas de los Excel:', total, 'registros en', Date.now() - t0, 'ms');
         if (cb) cb(App._scrData || arr);
       });
     });
