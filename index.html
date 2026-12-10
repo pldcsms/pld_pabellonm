@@ -21355,7 +21355,10 @@ function _scrLeerExcel(cb) {
               fnac:_fmtFechaCampo(r.fecha_nacimiento), estatus:String(r.estatus||'').trim(),
               cargo:String(r.cargo_id||'').trim(), entidad:String(r['enitdad_federativa']||r.entidad_federativa||'').trim(),
               municipio:String(r.municipio||'').trim(), fuenteurl:String(r.fuenteurl||'').trim(),
-              notas:String(r.notas||'').trim() });
+              notas:String(r.notas||'').trim(),
+              // 10 dic 2026 (decision del usuario): tambien entran estas tres columnas.
+              dependencia:String(r.dependencia_efectiva_id||'').trim(), texto:String(r.texto||'').trim(),
+              factualiz:_fmtFechaCampo(r['fecha_actualización'] !== undefined ? r['fecha_actualización'] : r.fecha_actualizacion) });
           });
         }
         // Segundo argumento: que libros se pudieron leer (la copia JSON solo se
@@ -21374,7 +21377,7 @@ function _scrLeerExcel(cb) {
 // consulta ligera) y, si coincide, leen el JSON en lugar de los Excel. Ante
 // cualquier falla se leen los Excel como siempre.
 var SCR_CACHE_FILE = 'listas_screening_cache.json.gz';
-var SCR_CACHE_VER  = 1;   // subirlo si cambia la forma de las entradas
+var SCR_CACHE_VER  = 2;   // subirlo si cambia la forma de las entradas
 
 function _urlArchivoScr(nombre) {
   return GRAPH+'/sites/'+App.siteId+'/drive/root:/'+_rutaEnc(SCR_CARPETA_OD)+'/'+encodeURIComponent(nombre);
@@ -21947,11 +21950,14 @@ function scrRenderResultados(nombre, resultados, contenedorId, modoMasivo) {
           ['CURP', e.curp],
           ['RFC', e.rfc],
           ['Cargo', e.cargo],
+          ['Dependencia', e.dependencia],
           ['Entidad federativa', e.entidad],
           ['Municipio', e.municipio],
           ['Estatus', e.estatus],
           ['Fecha de fuente', e.fuente],
           ['Registro', e.regid],
+          ['Texto', e.texto],
+          ['Fecha de actualización', e.factualiz],
           ['Notas', e.notas]
         ].filter(function(c){ return c && c[1]; });
         var filas = campos.map(function(c){
