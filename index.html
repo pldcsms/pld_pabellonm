@@ -448,9 +448,11 @@ html[data-ui="nueva"] .phdr .btn{white-space:nowrap}
   html[data-ui="nueva"]{--th:56px;--sw:200px}
   html[data-ui="nueva"] #topbar{left:var(--rw);background:#fff;border-bottom:1px solid var(--brd)}
   html[data-ui="nueva"] .brand{width:auto;max-width:46vw;padding:0 22px;border-right:0}
-  html[data-ui="nueva"] #brand-logo{filter:none!important;height:30px!important;max-width:170px!important}
+  html[data-ui="nueva"] #brand-logo{filter:none!important;height:26px!important;max-width:170px!important}
   html[data-ui="nueva"] #brand-title{color:var(--tx)!important;font-size:15px!important}
-  html[data-ui="nueva"] #brand-entidad{color:var(--tx3)!important;font-size:11px!important}
+  html[data-ui="nueva"] #brand-entidad{color:var(--tx3)!important;font-size:11px!important;line-height:12px}
+  html[data-ui="nueva"] #brand-cambiar{color:var(--az)!important;font-size:11px!important;line-height:12px}
+  html[data-ui="nueva"] .brand{gap:1px!important}
   /* el menu de modulos baja de la barra superior a un riel fijo a la izquierda */
   html[data-ui="nueva"] #nav-bar{position:fixed;left:0;top:0;bottom:0;width:var(--rw);height:auto;flex:none;flex-direction:column;gap:2px;padding:14px 8px;background:var(--az);overflow-x:hidden;overflow-y:auto}
   html[data-ui="nueva"] #nav-bar::before{content:"";flex-shrink:0;width:36px;height:36px;margin:0 auto 12px;border-radius:10px;background:url("icons/escudo-nav.png") center/30px no-repeat}
@@ -521,6 +523,7 @@ html[data-ui="nueva"] .phdr .btn{white-space:nowrap}
   <div class="brand" style="cursor:pointer;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px" onclick="App.esGlobal&&cambiarEntidad()">
     <img id="brand-logo" src="" alt="" style="height:26px;max-width:130px;object-fit:contain;display:none;filter:brightness(0) invert(1)">
     <span id="brand-title" style="font-size:13px;font-weight:600;color:#fff">PLD Pabellón M</span>
+    <span id="brand-cambiar" style="display:none;font-size:10px;font-weight:600;color:#fff;text-decoration:underline;text-underline-offset:2px">Clic aquí para cambiar de entidad</span>
     <span id="brand-entidad" style="font-size:10px;color:rgba(255,255,255,.6);font-weight:400"></span>
   </div>
   <div id="nav-bar"></div>
@@ -1776,7 +1779,9 @@ function mostrarSelectorEntidad() {
     +'<div class="ent-grid" id="ent-grid">'+cards+'<div class="ent-vacio" hidden>Ninguna entidad coincide con la busqueda</div></div>'
     +'<div class="ent-pie">'
     +'<span class="ent-meta">' + n + (n === 1 ? ' entidad disponible' : ' entidades disponibles') + '</span>'
-    +'<button class="btn" onclick="verTodasEntidades()" style="font-size:12px">Vista consolidada (todas las entidades)</button>'
+    +(App.rol === 'admin'
+        ? '<button class="btn" onclick="verTodasEntidades()" style="font-size:12px">Vista consolidada (todas las entidades)</button>'
+        : '<button class="btn" disabled title="Solo los administradores pueden usar la vista consolidada" style="font-size:12px;opacity:.5;cursor:not-allowed">Vista consolidada (todas las entidades)</button>')
     +'</div></div>';
 }
 
@@ -2049,6 +2054,7 @@ function seleccionarEntidad(id) {
 }
 
 function verTodasEntidades() {
+  if (App.rol !== 'admin') { toast('La vista consolidada es solo para administradores', 'e'); return; }
   // La vista consolidada conserva el tema por defecto; cada entidad usa su propia paleta.
   App.entidadActual = {id:'TODAS', nombre:'Todas las entidades', rfc:'', actividad_vulnerable:''};
   document.getElementById('login-screen').style.display = 'none';
@@ -2079,6 +2085,8 @@ function aplicarTema(ent) {
 }
 
 function actualizarBrandLogo(entidadId) {
+  var avisoCambio = document.getElementById('brand-cambiar');
+  if (avisoCambio) avisoCambio.style.display = App.esGlobal ? 'block' : 'none';
   var logoEl  = document.getElementById('brand-logo');
   var titleEl = document.getElementById('brand-title');
   if (!logoEl) return;
@@ -2169,6 +2177,10 @@ function iniciarApp() {
     App.esGlobal = true; // mostrar selector de entidades
   }
   console.log('Usuario:', emailNorm, '| esGlobal:', App.esGlobal, '| entidadesPermitidas:', App.entidadesPermitidas);
+  // 10 dic 2026 (decision del usuario): todos los roles entran por el selector
+  // de entidades y pueden cambiar de entidad; la vista consolidada queda solo
+  // para administradores (mostrarSelectorEntidad y verTodasEntidades).
+  App.esGlobal = true;
 
   graph('GET', '/sites/'+SP_SITE+':'+SP_PATH, null, function(site) {
     App.siteId = site.id;
