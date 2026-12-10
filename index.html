@@ -21358,7 +21358,8 @@ function _scrLeerExcel(cb) {
               notas:String(r.notas||'').trim(),
               // 10 dic 2026 (decision del usuario): tambien entran estas tres columnas.
               dependencia:String(r.dependencia_efectiva_id||'').trim(), texto:String(r.texto||'').trim(),
-              factualiz:_fmtFechaCampo(r['fecha_actualización'] !== undefined ? r['fecha_actualización'] : r.fecha_actualizacion) });
+              factualiz:_fmtFechaCampo(r['fecha_actualización'] !== undefined ? r['fecha_actualización'] : r.fecha_actualizacion),
+              finicio:_fmtFechaCampo(r.fecha_inicio_cargo), ffinproy:_fmtFechaCampo(r.fecha_fin_proyectada) });
           });
         }
         // Segundo argumento: que libros se pudieron leer (la copia JSON solo se
@@ -21377,7 +21378,7 @@ function _scrLeerExcel(cb) {
 // consulta ligera) y, si coincide, leen el JSON en lugar de los Excel. Ante
 // cualquier falla se leen los Excel como siempre.
 var SCR_CACHE_FILE = 'listas_screening_cache.json.gz';
-var SCR_CACHE_VER  = 2;   // subirlo si cambia la forma de las entradas
+var SCR_CACHE_VER  = 3;   // subirlo si cambia la forma de las entradas
 
 function _urlArchivoScr(nombre) {
   return GRAPH+'/sites/'+App.siteId+'/drive/root:/'+_rutaEnc(SCR_CARPETA_OD)+'/'+encodeURIComponent(nombre);
@@ -21951,6 +21952,8 @@ function scrRenderResultados(nombre, resultados, contenedorId, modoMasivo) {
           ['RFC', e.rfc],
           ['Cargo', e.cargo],
           ['Dependencia', e.dependencia],
+          ['Inicio del cargo', e.finicio],
+          ['Fin proyectado del cargo', e.ffinproy],
           ['Entidad federativa', e.entidad],
           ['Municipio', e.municipio],
           ['Estatus', e.estatus],
