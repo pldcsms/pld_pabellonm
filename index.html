@@ -12909,12 +12909,13 @@ function fccSecciones(c) {
   if (c.tipo === 'PM_MEX') add('Representante legal', fccPares(renderRL(c)));
   if (c.tipo === 'PM_SIMP') add('Representante o funcionario', fccPares(renderRL(c)));
   if (c.tipo === 'FIDEICOMISO') add('Delegado fiduciario', fccPares(renderDF(c)));
-  if (c.tipo === 'PM_MEX' || c.tipo === 'FIDEICOMISO')
-    add('Beneficiarios controladores', (c.beneficiarios || []).length ? fccPares(renderBCS(c.beneficiarios))
-      : [{ l: 'Beneficiarios controladores', v: 'SIN BENEFICIARIOS CONTROLADORES REGISTRADOS' }]);
-  var db = fccPares(renderDuenBen(c));
-  if (c.tiene_dueno_ben === 'SI' && db.length > 2) db.splice(2, 0, { sub: 'Datos del dueño beneficiario' });
-  add('Dueño beneficiario', db);
+  // Persona moral y fideicomiso: el beneficiario controlador y el dueno beneficiario
+  // se declaran en el Formulario de Beneficiario Controlador y PEP.
+  if (c.tipo !== 'PM_MEX' && c.tipo !== 'FIDEICOMISO') {
+    var db = fccPares(renderDuenBen(c));
+    if (c.tiene_dueno_ben === 'SI' && db.length > 2) db.splice(2, 0, { sub: 'Datos del dueño beneficiario' });
+    add('Dueño beneficiario', db);
+  }
   // Perfil transaccional declarado (el vigente del expediente). El tipo de
   // cliente y el inmueble ya van en los datos generales.
   var ptx = [];
