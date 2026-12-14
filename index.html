@@ -12898,6 +12898,10 @@ function fccSecciones(c) {
   }
   add('Datos generales del expediente', exp);
   var gen = fccPares(renderDatosGenerales(c));
+  // Los datos PEP van en su propia seccion.
+  var ES_PEP = /PEP|^Dependencia de adscripci|^Periodo del cargo$|^Ingreso mensual declarado$/;
+  var pep = gen.filter(function(p){ return p.l && ES_PEP.test(p.l); });
+  gen = gen.filter(function(p){ return !(p.l && ES_PEP.test(p.l)); });
   if (c.tipo === 'PF_EXT' && c.fecha_venc_estancia) gen.push({ l: 'Fecha de vencimiento de la estancia', v: c.fecha_venc_estancia });
   add('Datos de identificación', gen);
   if (c.tipo === 'PF_EXT') {
@@ -12909,6 +12913,7 @@ function fccSecciones(c) {
   if (c.tipo === 'PM_MEX') add('Representante legal', fccPares(renderRL(c)));
   if (c.tipo === 'PM_SIMP') add('Representante o funcionario', fccPares(renderRL(c)));
   if (c.tipo === 'FIDEICOMISO') add('Delegado fiduciario', fccPares(renderDF(c)));
+  add('Persona políticamente expuesta (PEP)', pep);
   // Persona moral y fideicomiso: el beneficiario controlador y el dueno beneficiario
   // se declaran en el Formulario de Beneficiario Controlador y PEP.
   if (c.tipo !== 'PM_MEX' && c.tipo !== 'FIDEICOMISO') {
@@ -13000,7 +13005,9 @@ function specFormatoConocimiento(c) {
     + (c.tipo === 'PM_MEX' || c.tipo === 'FIDEICOMISO' ? ' y' : ', que la declaración sobre la existencia del dueño beneficiario es correcta y')
     + ' que los recursos con los que '
     + 'realizaré las operaciones son de procedencia lícita. Me obligo a informar a ' + entNom + ' cualquier cambio en esta información.';
-  var declA = 'El asesor comercial hace constar que recabó estos datos directamente del cliente y que tuvo a la vista los documentos originales con los que se cotejaron.';
+  // En persona fisica el cotejo lo manifiesta el funcionario en "Documentos que se agregan".
+  var declA = 'El asesor comercial hace constar que recabó estos datos directamente del cliente'
+    + ((c.tipo === 'PF_MEX' || c.tipo === 'PF_EXT') ? '.' : ' y que tuvo a la vista los documentos originales con los que se cotejaron.');
   var fir = fccFirmante(c);
   return {
     clave: 'fcc',
