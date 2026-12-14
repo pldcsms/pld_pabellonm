@@ -13010,7 +13010,7 @@ function specFormatoConocimiento(c) {
       + '  ·  ' + (c.es_arrendamiento === 'SI' ? 'Arrendamiento (art. 17, fr. XV)' : 'Compraventa de inmuebles (art. 17, fr. V)'),
     fundamento: fccFundamento(c, entNom),
     nota: 'Los datos se tomaron del expediente del cliente. Cada dato está en un campo editable: revíselos y corrija lo necesario antes de firmar.',
-    bloques: fccSecciones(c).concat([{
+    bloques: fccSecciones(c).concat(fccManifestaciones(c, entNom), fccDocumentosCotejados(c, entNom), [{
       titulo: 'Declaración y firmas',
       textos: [{ t: decl, size: 8, lh: 10.6 }, { t: declA, size: 7.5, lh: 9.8, gris: true }],
       lugarFecha: true,
@@ -13022,6 +13022,36 @@ function specFormatoConocimiento(c) {
 }
 
 function construirFormatoConocimientoPDF(c) { return construirPDFFormato(c, specFormatoConocimiento(c)); }
+
+// Persona fisica: documentos que se agregan en copia simple, cotejados con el
+// original, y la firma del funcionario que los tuvo a la vista.
+function fccDocumentosCotejados(c, entNom) {
+  if (c.tipo !== 'PF_MEX' && c.tipo !== 'PF_EXT') return [];
+  return [
+    { titulo: 'Documentos que se agregan', items: [
+      { nota: 'Agrego a la presente copia simple legible de los siguientes documentos, previamente cotejados con el original (marque los que se agregan):' },
+      { decl: 'Identificación oficial' },
+      { decl: 'C.U.R.P.' },
+      { decl: 'Comprobante de domicilio con antigüedad no mayor a tres meses' },
+      { decl: 'R.F.C.' }
+    ] },
+    { textos: [{ t: 'Manifiesto que he tenido a la vista los documentos originales para cotejo.', size: 8, lh: 10.6 }],
+      firmas: [{ titulo: 'NOMBRE Y FIRMA DEL FUNCIONARIO', nombre: '', cargo: 'Funcionario de ' + entNom }] }
+  ];
+}
+
+// Manifestaciones del cliente persona fisica: el cliente marca las que le
+// apliquen. La del RFC lleva un campo para el motivo.
+function fccManifestaciones(c, entNom) {
+  if (c.tipo !== 'PF_MEX' && c.tipo !== 'PF_EXT') return [];
+  return [{ titulo: 'Manifestaciones del cliente', items: [
+    { nota: 'Marque las manifestaciones que le apliquen.' },
+    { decl: 'El acto u operación celebrada con ' + entNom + ' será para beneficio propio y no tengo conocimiento de la existencia de algún proveedor de recursos, dueño o beneficiario controlador.' },
+    { decl: 'La persona o grupo de personas que ejercerán los derechos de uso, goce, disfrute o aprovechamiento del inmueble objeto de la operación son distintas al cliente.' },
+    { decl: 'Los recursos para el acto u operación son aportados por persona distinta al cliente (proveedor de recursos).' },
+    { decl: 'Manifiesto bajo protesta de decir verdad que no cuento con R.F.C. debido a que:', motivo: true, lineas: 2, v: '' }
+  ] }];
+}
 
 // Arma un formato PDF para firma con pdf-lib (campos AcroForm rellenables).
 // Lo usan el formato de conocimiento del cliente y el formulario de
@@ -13037,7 +13067,7 @@ function construirFormatoConocimientoPDF(c) { return construirPDFFormato(c, spec
 //   meta         titulo del documento PDF
 // Un item de seccion es { l, v } (dato en un campo), { sub } (subtitulo),
 // { nota } (texto), { l, op: [...], v } (opciones excluyentes, v marcada) o
-// { l, chk: [...] } (casillas). full: true lo pone a todo el ancho; lineas: n
+// { l, chk: [...] } (casillas), { decl, motivo } (casilla con texto; motivo agrega un campo). full: true lo pone a todo el ancho; lineas: n
 // le da al campo un alto minimo de n renglones. Devuelve una promesa con los bytes.
 function construirPDFFormato(c, spec) {
   var P = window.PDFLib, rgb = P.rgb;
@@ -13137,14 +13167,25 @@ function construirPDFFormato(c, spec) {
           texto(o, cx + 12.5, cy - 9.4, 7.8, F);
         });
       };
+      // Manifestacion: casilla con un texto largo a su derecha y, si lleva
+      // motivo, un campo debajo para escribirlo.
+      var declaracion = function(it, x, w, yTop, n){
+        var cb = form.createCheckBox(spec.clave + '_' + (++nCampo));
+        cb.addToPage(pg, { x: x + 2, y: yTop - 11.2, width: 9, height: 9, borderWidth: 0.6, borderColor: C_TX3, backgroundColor: C_CAMPO });
+        var ln = wrap(it.decl, F, 7.8, w - 16);
+        ln.forEach(function(t, i){ texto(t, x + 16, yTop - 9.4 - i * 10, 7.8, F); });
+        if (it.motivo) campo(it.v || '', x + 16, yTop - ln.length * 10 - 4, w - 16, n * LH_V + 5, n > 1);
+      };
       // Alto de un dato (etiqueta + campo) a un ancho dado.
       var altoDato = function(it, w){
         if (it.op) return { n: 1, h: 9 + LH_V + 5 };
         if (it.chk) { var fl = Math.ceil(it.chk.length / 2); return { n: fl, h: 9 + fl * 13 + 8 }; }
+        if (it.decl) { var nm = it.motivo ? (it.lineas || 1) : 0; return { n: nm, h: wrap(it.decl, F, 7.8, w - 16).length * 10 + 4 + (nm ? nm * LH_V + 7 : 0) }; }
         var n = Math.max(it.lineas || 1, wrap(it.v, F, SZ_V, w - 10).length);
         return { n: n, h: 9 + n * LH_V + 5 };
       };
       var dato = function(it, x, w, yTop, n){
+        if (it.decl) { declaracion(it, x, w, yTop, n); return; }
         texto(it.l, x, yTop - SZ_L, SZ_L, F, C_TX3);
         if (it.op) { opciones(it, x, yTop - 9); return; }
         if (it.chk) { casillas(it, x, w, yTop - 9); return; }
@@ -13167,7 +13208,7 @@ function construirPDFFormato(c, spec) {
         var cierra = function(){ if (par.length) { filas.push(par); par = []; } };
         sec.items.forEach(function(it){
           if (it.sub || it.nota) { cierra(); filas.push([it]); return; }
-          if (it.full || it.chk || altoDato(it, CW).n > 2) { cierra(); filas.push([it, null]); return; }
+          if (it.full || it.chk || it.decl || altoDato(it, CW).n > 2) { cierra(); filas.push([it, null]); return; }
           par.push(it);
           if (par.length === 2) cierra();
         });
@@ -13235,7 +13276,7 @@ function construirPDFFormato(c, spec) {
           y -= 34;
         }
         b.firmas.forEach(function(f, i){ bloqueFirma(M + (i % 2) * (CW + GAP), f.titulo, f.nombre, f.cargo); });
-        y -= 100;
+        y -= 112;   // firma + aire antes de lo que siga
       };
 
       // ── Encabezado ──
