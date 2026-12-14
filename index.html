@@ -12914,9 +12914,9 @@ function fccSecciones(c) {
   if (c.tipo === 'PM_SIMP') add('Representante o funcionario', fccPares(renderRL(c)));
   if (c.tipo === 'FIDEICOMISO') add('Delegado fiduciario', fccPares(renderDF(c)));
   add('Persona políticamente expuesta (PEP)', pep);
-  // Persona moral y fideicomiso: el beneficiario controlador y el dueno beneficiario
-  // se declaran en el Formulario de Beneficiario Controlador y PEP.
-  if (c.tipo !== 'PM_MEX' && c.tipo !== 'FIDEICOMISO') {
+  // Persona fisica, persona moral y fideicomiso: el beneficiario controlador y el dueno beneficiario
+  // se declaran en el Formulario de Beneficiario Controlador y PEP. Solo regimen simplificado los lleva aqui.
+  if (c.tipo === 'PM_SIMP') {
     var db = fccPares(renderDuenBen(c));
     if (c.tiene_dueno_ben === 'SI' && db.length > 2) db.splice(2, 0, { sub: 'Datos del dueño beneficiario' });
     add('Dueño beneficiario', db);
