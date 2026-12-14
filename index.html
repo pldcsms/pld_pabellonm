@@ -13473,11 +13473,6 @@ function specFormularioBC(c) {
       lugarFecha: true,
       firmas: [{ titulo: 'FIRMA DEL DECLARANTE', nombre: fir.nombre, cargo: fccAcentos(fir.cargo) }] },
     { titulo: 'Sección VIII — Uso interno del área de cumplimiento', items: [
-      { nota: 'Lo llena el oficial de cumplimiento: revisión del cliente y de los beneficiarios controladores en las listas de control.' },
-      { l: 'Revisión en la lista SDN (OFAC)', op: ['Sin coincidencia', 'Coincidencia'], v: '' },
-      { l: 'Revisión en la lista del Consejo de Seguridad de la ONU', op: ['Sin coincidencia', 'Coincidencia'], v: '' },
-      { l: 'Revisión en la lista del artículo 69-B del CFF', op: ['Sin coincidencia', 'Coincidencia'], v: '' },
-      { l: 'Otras listas consultadas', v: '' },
       { l: 'Fecha de la revisión', v: '' }, { l: 'Fecha de la firma', v: '' },
       { l: 'Observaciones o notas adicionales', v: '', lineas: 3 }
     ] },
@@ -13493,7 +13488,7 @@ function specFormularioBC(c) {
     fundamento: fund,
     nota: 'Los datos se tomaron del expediente del cliente. Cada dato está en un campo editable: revíselos, complete los que están en blanco y corrija lo necesario antes de firmar.',
     bloques: bloques,
-    pie: 'Documento confidencial  ·  Uso exclusivo del área de Prevención de Lavado de Dinero  ·  Se conserva al menos 10 años (art. 18, fracción IV, de la LFPIORPI)',
+    pie: 'Documento confidencial',
     meta: 'Formulario de Beneficiario Controlador y PEP'
   };
 }
