@@ -13044,7 +13044,6 @@ function construirPDFFormato(c, spec) {
   var C_SEC = rgb(0.92, 0.93, 0.95), C_CAMPO = rgb(0.975, 0.98, 1);
   var ent = ENTIDADES.filter(function(x){ return x.id === c.entidad_id; })[0] || {};
   var entNom = ent.nombre || c.entidad_nombre || c.entidad_id || '';
-  var ahora = new Date();
   var fechaHoy = fechaHoyDMA();
 
   // Solo caracteres que la fuente estandar (WinAnsi) puede dibujar.
@@ -13267,15 +13266,12 @@ function construirPDFFormato(c, spec) {
 
       // ── Pie de pagina ──
       var pags = pdf.getPages(), tot = pags.length;
-      var gen = 'Generado por PLD Pabellón M el ' + fechaHoy + ' ' + pad(ahora.getHours()) + ':' + pad(ahora.getMinutes())
-        + (App.cuenta ? ' por ' + (App.cuenta.name || App.cuenta.username || '') : '') + '.';
       pags.forEach(function(p, i){
         if (spec.pie) {
           var lp = wrap(spec.pie, F, 6.5, W)[0];
           p.drawText(lp, { x: M + (W - F.widthOfTextAtSize(lp, 6.5)) / 2, y: 45, size: 6.5, font: F, color: C_TX3 });
         }
         p.drawLine({ start: { x: M, y: 40 }, end: { x: M + W, y: 40 }, thickness: 0.5, color: C_BRD });
-        p.drawText(san(wrap(gen, F, 6.8, W * 0.72)[0]), { x: M, y: 30, size: 6.8, font: F, color: C_TX3 });
         var t = 'Página ' + (i + 1) + ' de ' + tot;
         p.drawText(t, { x: M + W - F.widthOfTextAtSize(t, 6.8), y: 30, size: 6.8, font: F, color: C_TX3 });
       });
