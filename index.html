@@ -12924,10 +12924,23 @@ function fccSecciones(c) {
   // Perfil transaccional declarado (el vigente del expediente). El tipo de
   // cliente y el inmueble ya van en los datos generales.
   var ptx = [];
+  // Las preguntas que en la app son una lista van en el PDF como lista
+  // desplegable con las mismas opciones.
+  var listas = { ptx_arr_pago: PTX_ARR_PAGO, ptx_arr_numops: PTX_ARR_NUMOPS, ptx_arr_frec: PTX_FREC, ptx_arr_efectivo: PTX_EFECTIVO,
+    ptx_arr_origen: PTX_ORIGEN, ptx_cv_pago: PTX_CV_PAGO, ptx_cv_numops: PTX_CV_NUMOPS, ptx_cv_moneda: PTX_MONEDA,
+    ptx_cv_contrapartes: PTX_CONTRAPARTES, ptx_cv_origen: PTX_ORIGEN, ptx_inst_alto: INST_ALTO, canal_operacion: CANALES_OPERACION,
+    razon_opera_mx: RAZON_OPERA_MX, renta_moneda: [['MXN', 'MXN - Pesos'], ['USD', 'USD - Dolares'], ['OTRA', 'Otra divisa']] };
+  var editables = { ptx_arr_origen: 1, ptx_cv_origen: 1, razon_opera_mx: 1, canal_operacion: 1 };   // Otro o intermediario llevan su detalle
   (esArr ? FILAS_PTX_ARR : FILAS_PTX_CV).forEach(function(f){
     var v = fmtCampoPtx(f[0], c);
     if (!v && f[0] === 'razon_opera_mx') return;   // solo aplica a extranjeros
-    ptx.push({ l: fccAcentos(f[1]), v: v === '-' ? '' : v });
+    var it = { l: fccAcentos(f[1]), v: v === '-' ? '' : v };
+    if (listas[f[0]]) {
+      it.sel = listas[f[0]].map(function(o){ return fccAcentos(o[1]); });
+      it.v = fccAcentos(it.v);
+      it.editable = !!editables[f[0]];
+    }
+    ptx.push(it);
   });
   add('Perfil transaccional declarado', ptx);
   return s;
@@ -13074,7 +13087,7 @@ function fccManifestaciones(c, entNom) {
 //   meta         titulo del documento PDF
 // Un item de seccion es { l, v } (dato en un campo), { sub } (subtitulo),
 // { nota } (texto), { l, op: [...], v } (opciones excluyentes, v marcada) o
-// { l, chk: [...] } (casillas), { decl, motivo } (casilla con texto; motivo agrega un campo). full: true lo pone a todo el ancho; lineas: n
+// { l, chk: [...] } (casillas), { decl, motivo } (casilla con texto; motivo agrega un campo), { l, sel: [...], v, editable } (lista desplegable). full: true lo pone a todo el ancho; lineas: n
 // le da al campo un alto minimo de n renglones. Devuelve una promesa con los bytes.
 function construirPDFFormato(c, spec) {
   var P = window.PDFLib, rgb = P.rgb;
@@ -13183,9 +13196,22 @@ function construirPDFFormato(c, spec) {
         ln.forEach(function(t, i){ texto(t, x + 16, yTop - 9.4 - i * 10, 7.8, F); });
         if (it.motivo) campo(it.v || '', x + 16, yTop - ln.length * 10 - 4, w - 16, n * LH_V + 5, n > 1);
       };
+      // Lista desplegable con las opciones de la app; editable deja escribir
+      // un valor que no esta en la lista (Otro, con su detalle).
+      var anchoSel = function(it){
+        return it.sel.concat([it.v || '']).reduce(function(m, o){ return Math.max(m, F.widthOfTextAtSize(san(o), SZ_V)); }, 0);
+      };
+      var seleccion = function(it, x, w, yTop){
+        var dd = form.createDropdown(spec.clave + '_' + (++nCampo));
+        dd.addOptions(it.sel.map(san));
+        if (it.editable) dd.enableEditing();
+        if (it.v) dd.select(san(it.v));
+        dd.addToPage(pg, { x: x, y: yTop - (LH_V + 5), width: w, height: LH_V + 5, font: F, borderWidth: 0.5, borderColor: C_BRD, backgroundColor: C_CAMPO, textColor: C_TX });
+        dd.setFontSize(SZ_V);
+      };
       // Alto de un dato (etiqueta + campo) a un ancho dado.
       var altoDato = function(it, w){
-        if (it.op) return { n: 1, h: 9 + LH_V + 5 };
+        if (it.op || it.sel) return { n: 1, h: 9 + LH_V + 5 };
         if (it.chk) { var fl = Math.ceil(it.chk.length / 2); return { n: fl, h: 9 + fl * 13 + 8 }; }
         if (it.decl) { var nm = it.motivo ? (it.lineas || 1) : 0; return { n: nm, h: wrap(it.decl, F, 7.8, w - 16).length * 10 + 4 + (nm ? nm * LH_V + 7 : 0) }; }
         var n = Math.max(it.lineas || 1, wrap(it.v, F, SZ_V, w - 10).length);
@@ -13195,6 +13221,7 @@ function construirPDFFormato(c, spec) {
         if (it.decl) { declaracion(it, x, w, yTop, n); return; }
         texto(it.l, x, yTop - SZ_L, SZ_L, F, C_TX3);
         if (it.op) { opciones(it, x, yTop - 9); return; }
+        if (it.sel) { seleccion(it, x, w, yTop - 9); return; }
         if (it.chk) { casillas(it, x, w, yTop - 9); return; }
         campo(it.v, x, yTop - 9, w, n * LH_V + 5, n > 1);
       };
@@ -13215,7 +13242,7 @@ function construirPDFFormato(c, spec) {
         var cierra = function(){ if (par.length) { filas.push(par); par = []; } };
         sec.items.forEach(function(it){
           if (it.sub || it.nota) { cierra(); filas.push([it]); return; }
-          if (it.full || it.chk || it.decl || altoDato(it, CW).n > 2) { cierra(); filas.push([it, null]); return; }
+          if (it.full || it.chk || it.decl || (it.sel && anchoSel(it) > CW - 14) || altoDato(it, CW).n > 2) { cierra(); filas.push([it, null]); return; }
           par.push(it);
           if (par.length === 2) cierra();
         });
