@@ -12995,7 +12995,10 @@ function specFormatoConocimiento(c) {
   var ase = ASESORES.filter(function(a){ return a.id === c.asesor_id; })[0];
   var asesorNom = (ase && ase.nombre) || c.asesor_nombre || '';
   var decl = 'Declaro bajo protesta de decir verdad que los datos asentados en este formato son verdaderos y están completos, que los documentos que entrego '
-    + 'para integrar mi expediente son auténticos, que la declaración sobre la existencia del dueño beneficiario es correcta y que los recursos con los que '
+    + 'para integrar mi expediente son auténticos'
+    // PM y fideicomiso declaran el dueno beneficiario en el Formulario de Beneficiario Controlador y PEP.
+    + (c.tipo === 'PM_MEX' || c.tipo === 'FIDEICOMISO' ? ' y' : ', que la declaración sobre la existencia del dueño beneficiario es correcta y')
+    + ' que los recursos con los que '
     + 'realizaré las operaciones son de procedencia lícita. Me obligo a informar a ' + entNom + ' cualquier cambio en esta información.';
   var declA = 'El asesor comercial hace constar que recabó estos datos directamente del cliente y que tuvo a la vista los documentos originales con los que se cotejaron.';
   var fir = fccFirmante(c);
