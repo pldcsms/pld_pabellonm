@@ -13017,7 +13017,7 @@ function specFormatoConocimiento(c) {
       + '  ·  ' + (c.es_arrendamiento === 'SI' ? 'Arrendamiento (art. 17, fr. XV)' : 'Compraventa de inmuebles (art. 17, fr. V)'),
     fundamento: fccFundamento(c, entNom),
     nota: 'Los datos se tomaron del expediente del cliente. Cada dato está en un campo editable: revíselos y corrija lo necesario antes de firmar.',
-    bloques: fccSecciones(c).concat(fccManifestaciones(c, entNom), fccDocumentosCotejados(c, entNom), [{
+    bloques: fccSecciones(c).concat(fccDocumentosCotejados(c, entNom), fccManifestaciones(c, entNom), [{
       titulo: 'Declaración y firmas',
       textos: [{ t: decl, size: 8, lh: 10.6 }, { t: declA, size: 7.5, lh: 9.8, gris: true }],
       lugarFecha: true,
