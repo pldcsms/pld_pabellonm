@@ -13060,9 +13060,8 @@ function fccDocumentosCotejados(c, entNom) {
       { decl: 'C.U.R.P.' },
       { decl: 'Comprobante de domicilio con antigüedad no mayor a tres meses' },
       { decl: 'R.F.C.' }
-    ] },
-    { textos: [{ t: 'Manifiesto que he tenido a la vista los documentos originales para cotejo.', size: 8, lh: 10.6 }],
-      firmas: [{ titulo: 'NOMBRE Y FIRMA DEL FUNCIONARIO', nombre: '', cargo: 'Funcionario de ' + entNom }] }
+    ], firmaLado: { texto: 'Manifiesto que he tenido a la vista los documentos originales para cotejo.',
+      titulo: 'NOMBRE Y FIRMA DEL FUNCIONARIO', nombre: '', cargo: 'Funcionario de ' + entNom } }
   ];
 }
 
@@ -13087,7 +13086,7 @@ function fccManifestaciones(c, entNom) {
 //   titulo, tamTitulo (15 si no se da), subtitulo
 //   fundamento   texto del recuadro "Fundamento legal"
 //   nota         aviso bajo el fundamento
-//   bloques      en orden: secciones { titulo, ref, items } y bloques de firma
+//   bloques      en orden: secciones { titulo, ref, items, firmaLado: { texto, titulo, nombre, cargo } } y bloques de firma
 //                { titulo, textos: [{ t, size, lh, gris }], lugarFecha, firmas: [{ titulo, nombre, cargo }] }
 //   pie          leyenda opcional al pie de todas las paginas
 //   meta         titulo del documento PDF
@@ -13235,7 +13234,36 @@ function construirPDFFormato(c, spec) {
         pg.drawRectangle({ x: M, y: y - 15, width: W, height: 15, color: C_SEC });
         texto(String(titulo).toUpperCase(), M + 6, y - 10.6, 8.2, FB);
       };
+      // Seccion con un bloque de firma a la derecha de sus datos (documentos
+      // cotejados): las notas van a todo el ancho; los datos y el texto de la
+      // firma, en la columna izquierda; la firma, en la derecha.
+      var seccionConFirma = function(sec){
+        var fl = sec.firmaLado, H_FIRMA = 96;
+        var notas = sec.items.filter(function(it){ return it.nota; });
+        var resto = sec.items.filter(function(it){ return !it.nota; });
+        var hNotas = 0;
+        notas.forEach(function(it){ hNotas += wrap(it.nota, F, 7, W).length * 9 + 4; });
+        var tl = fl.texto ? wrap(fl.texto, F, 7.5, CW) : [];
+        var hIzq = tl.length ? 4 + tl.length * 9.6 : 0;
+        resto.forEach(function(it){ hIzq += altoDato(it, CW).h + 4; });
+        asegura(21 + hNotas + Math.max(hIzq, H_FIRMA) + 6);
+        barra(sec.titulo);
+        y -= 21;
+        notas.forEach(function(it){
+          wrap(it.nota, F, 7, W).forEach(function(t){ texto(t, M, y - 7, 7, F, C_TX3); y -= 9; });
+          y -= 4;
+        });
+        var y0 = y;
+        resto.forEach(function(it){ var a = altoDato(it, CW); dato(it, M, CW, y, a.n); y -= a.h + 4; });
+        if (tl.length) y -= 4;
+        tl.forEach(function(t){ texto(t, M, y - 7.5, 7.5, F); y -= 9.6; });
+        var yIzq = y;
+        y = y0;
+        bloqueFirma(M + CW + GAP, fl.titulo, fl.nombre, fl.cargo);
+        y = Math.min(yIzq, y - H_FIRMA) - 6;
+      };
       var seccion = function(sec){
+        if (sec.firmaLado) { seccionConFirma(sec); return; }
         asegura(18 + 30);
         barra(sec.titulo);
         y -= 21;
@@ -13298,22 +13326,22 @@ function construirPDFFormato(c, spec) {
           var size = t.size || 8;
           return { ln: wrap(t.t, F, size, W), size: size, lh: t.lh || size * 1.32, color: t.gris ? C_TX3 : C_TX };
         });
-        var h = (b.titulo ? 24 : 0) + (b.lugarFecha ? 34 : 0) + 100;
-        ts.forEach(function(t, i){ h += t.ln.length * t.lh + (i ? 10 : 0); });
-        if (ts.length) h += 16;
+        var h = (b.titulo ? 20 : 0) + (b.lugarFecha ? 30 : 0) + 96;
+        ts.forEach(function(t, i){ h += t.ln.length * t.lh + (i ? 6 : 0); });
+        if (ts.length) h += 10;
         asegura(h);
-        if (b.titulo) { barra(b.titulo); y -= 24; }
+        if (b.titulo) { barra(b.titulo); y -= 20; }
         ts.forEach(function(t, i){
-          if (i) y -= 10;
+          if (i) y -= 6;
           t.ln.forEach(function(ln){ texto(ln, M, y - t.size, t.size, F, t.color); y -= t.lh; });
         });
-        if (ts.length) y -= 16;
+        if (ts.length) y -= 10;
         if (b.lugarFecha) {
           texto('Lugar', M, y - SZ_L, SZ_L, F, C_TX3);
           campo('', M, y - 9, CW, LH_V + 5, false);
           texto('Fecha', M + CW + GAP, y - SZ_L, SZ_L, F, C_TX3);
           campo(c._blanco ? '' : fechaHoy, M + CW + GAP, y - 9, CW, LH_V + 5, false);
-          y -= 34;
+          y -= 30;
         }
         b.firmas.forEach(function(f, i){ bloqueFirma(M + (i % 2) * (CW + GAP), f.titulo, f.nombre, f.cargo); });
         y -= 112;   // firma + aire antes de lo que siga
