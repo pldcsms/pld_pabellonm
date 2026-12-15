@@ -13515,17 +13515,18 @@ function fbcSecciones(c) {
   });
   s.push({ titulo: 'Sección III — Tipo de control', items: ctl });
 
-  // IV. Personas politicamente expuestas, con el estatus PEP del expediente
+  // IV. Personas politicamente expuestas. Persona fisica: los datos PEP del expediente son del cliente, no del beneficiario controlador; van en blanco
   var est = c.estatus_pep || 'NO APLICA';
   var esPep = ['Activo', 'Inactivo', 'Vencido'].indexOf(est) >= 0, esFam = est === 'Familiar' || est === 'Relacionado a PEP';
-  var cargo = est === 'NO APLICA' ? '' : [c.pep_cargo, c.pep_dependencia].filter(Boolean).join(', ');
+  var cargo = (esPF || est === 'NO APLICA') ? '' : [c.pep_cargo, c.pep_dependencia].filter(Boolean).join(', ');
   if (cargo && c.pep_fecha_inicio) cargo += ' (desde el ' + c.pep_fecha_inicio + (c.pep_fecha_fin ? ' hasta el ' + c.pep_fecha_fin : ', en funciones') + ')';
-  var nomPep = !esPep ? '' : esPF ? nombreCliente(c)
+  var nomPep = !esPep ? '' : esPF ? ''
     : (c.pep_persona ? c.pep_persona + (c.pep_persona_parte ? ' (' + c.pep_persona_parte + ')' : '') : '');
   s.push({ titulo: 'Sección IV — Personas políticamente expuestas (PEP)', ref: 'Art. 18, fracciones VIII y X, de la LFPIORPI', items: [
-    { l: esPF ? '¿El cliente es PEP?' : '¿El titular o algún participante de la entidad es PEP?', op: ['Sí', 'No'], v: esPep ? 'Sí' : 'No' },
+    // Persona fisica: se pregunta por el beneficiario controlador (el expediente no lo registra). Persona moral y fideicomiso: por cualquier participante de la entidad, con el estatus PEP del expediente.
+    { l: esPF ? '¿El beneficiario controlador es persona políticamente expuesta?' : '¿Algún accionista, representante o participante de la entidad, incluido el beneficiario controlador, es persona políticamente expuesta?', op: ['Sí', 'No'], v: esPF ? '' : esPep ? 'Sí' : 'No', full: true },
     { l: 'Cargo público y entidad donde se desempeña', v: cargo },
-    { l: '¿Es familiar de una PEP o está relacionado con alguna?', op: ['Sí', 'No'], v: esFam ? 'Sí' : 'No' },
+    { l: '¿Es familiar de una PEP o está relacionado con alguna?', op: ['Sí', 'No'], v: esPF ? '' : esFam ? 'Sí' : 'No' },
     { l: 'Descripción del vínculo con la PEP (p. ej. tío, hijo, socio, colaborador)', v: '' },
     { l: 'Nombre completo de la PEP participante de la entidad o de la PEP con quien se vincula', v: nomPep, full: true }
   ] });
