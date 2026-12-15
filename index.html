@@ -10458,11 +10458,11 @@ function htmlFormPF_MEX(d) {
     +'<div class="card"><div class="card-h"><span class="card-t">Declaracion de Dueno Beneficiario</span></div>'
     +htmlDuenoBen(d,'PF_MEX')
     +'</div>'
-    +'<div class="card"><div class="card-h"><span class="card-t">Apoderado (si actua a nombre de otra persona)</span></div>'
+    +'<div class="card"><div class="card-h"><span class="card-t">Apoderado (si el cliente actua a traves de uno)</span></div>'
     +'<div class="fgrid">'
-    +'<div class="fg full"><label class="lbl">Actua como apoderado de otra persona</label>'
+    +'<div class="fg full"><label class="lbl">Actua a traves de apoderado</label>'
     +'<select class="sel" name="es_apoderado"><option value="NO"'+(d.es_apoderado==='NO'?' selected':'')+'>NO</option><option value="SI"'+(d.es_apoderado==='SI'?' selected':'')+'>SI - Anexar carta poder o instrumento notarial</option></select></div>'
-    +ftxt('Datos del poderdante (si es apoderado)','datos_poderdante',d.datos_poderdante||'')
+    +ftxt('Datos del apoderado (nombre y poder con el que actua)','datos_poderdante',d.datos_poderdante||'')
     +'</div></div>'
     +'<div class="card"><div class="card-h"><span class="card-t">Observaciones</span></div>'
     +'<div class="fgrid">'+ftxt('Observaciones generales','observaciones',d.observaciones||'')+'</div></div>'
@@ -12024,7 +12024,7 @@ function renderDatosGenerales(c) {
       +fcHtml('Telefono',c.telefono)+fcHtml('Correo electronico',c.email)
       +fcHtml('Actividad economica',actPFLabel(c.actividad_pf)||c.actividad)+fcHtml('Estatus PEP',c.estatus_pep)
       +fichaCargoPEP(c)
-      +fcHtml('Es apoderado',c.es_apoderado));
+      +fcHtml('Actua a traves de apoderado',c.es_apoderado));
   } else if (c.tipo==='PF_EXT') {
     campos = fgHtml(
       fcHtml('Nombre completo',[c.nombre,c.ap_pat,c.ap_mat].filter(Boolean).join(' '))
@@ -12896,12 +12896,18 @@ function fccSecciones(c) {
       exp.push({ l: 'Número de lote', v: c.lote_inmueble || (inms[0] && inms[0].lote) || '' });
     }
   }
-  add('Datos generales del expediente', exp);
+  // Persona fisica: el formato no lleva los datos generales del expediente.
+  if (c.tipo !== 'PF_MEX' && c.tipo !== 'PF_EXT') add('Datos generales del expediente', exp);
   var gen = fccPares(renderDatosGenerales(c));
   // Los datos PEP van en su propia seccion.
   var ES_PEP = /PEP|^Dependencia de adscripci|^Periodo del cargo$|^Ingreso mensual declarado$/;
   var pep = gen.filter(function(p){ return p.l && ES_PEP.test(p.l); });
   gen = gen.filter(function(p){ return !(p.l && ES_PEP.test(p.l)); });
+  // Apoderado: pregunta de Si o No.
+  gen = gen.map(function(p){
+    if (p.l !== 'Actua a traves de apoderado') return p;
+    return { l: 'Actúa a través de apoderado', op: ['Sí', 'No'], v: p.v === 'SI' ? 'Sí' : p.v === 'NO' ? 'No' : '' };
+  });
   if (c.tipo === 'PF_EXT' && c.fecha_venc_estancia) gen.push({ l: 'Fecha de vencimiento de la estancia', v: c.fecha_venc_estancia });
   add('Datos de identificación', gen);
   if (c.tipo === 'PF_EXT') {
@@ -12913,7 +12919,7 @@ function fccSecciones(c) {
   if (c.tipo === 'PM_MEX') add('Representante legal', fccPares(renderRL(c)));
   if (c.tipo === 'PM_SIMP') add('Representante o funcionario', fccPares(renderRL(c)));
   if (c.tipo === 'FIDEICOMISO') add('Delegado fiduciario', fccPares(renderDF(c)));
-  add('Persona políticamente expuesta (PEP)', pep);
+  add('Persona políticamente expuesta. (Solo si aplica)', pep);
   // Persona fisica, persona moral y fideicomiso: el beneficiario controlador y el dueno beneficiario
   // se declaran en el Formulario de Beneficiario Controlador y PEP. Solo regimen simplificado los lleva aqui.
   if (c.tipo === 'PM_SIMP') {
@@ -13316,7 +13322,6 @@ function construirPDFFormato(c, spec) {
       // ── Encabezado ──
       nuevaPagina();
       texto(entNom, M, y - 10, 10, FB);
-      if (ent.rfc) texto('RFC: ' + ent.rfc, M, y - 22, 8, F, C_TX3);
       var r1 = 'No. de cliente: ' + (c._blanco ? '______________' : nStr(c.num_cliente)), r2 = 'Fecha de elaboración: ' + (c._blanco ? '____/____/________' : fechaHoy);
       texto(r1, M + W - FB.widthOfTextAtSize(san(r1), 8.5), y - 10, 8.5, FB);
       texto(r2, M + W - F.widthOfTextAtSize(san(r2), 8), y - 22, 8, F, C_TX3);
