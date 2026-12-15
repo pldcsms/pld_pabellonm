@@ -13473,33 +13473,7 @@ function fbcSecciones(c) {
     { l: 'Nombre o razón social del sujeto obligado', v: entNom }, { l: 'Fecha de elaboración', v: fechaHoyDMA() }
   ] });
 
-  // II. Identificacion del cliente
-  var pd = c.tipo === 'PF_EXT' ? 'res_' : '';
-  var edo = c[pd + 'estado'] === 'Otro' ? (c[pd + 'estado_ext'] || '') : (c[pd + 'estado'] || '');
-  var paisDom = c[pd + 'pais_dom'] && !/^m[eé]xico$/i.test(c[pd + 'pais_dom']) ? c[pd + 'pais_dom'] : '';
-  var cli = [
-    { l: 'Tipo de persona', v: fccAcentos(FCC_TIPO_LARGO[c.tipo] || labelTipo(c.tipo)) },
-    { l: 'Nombre completo o razón social', v: nombreCliente(c) },
-    { l: 'RFC', v: c.rfc || '' }
-  ];
-  if (esPF) cli.push({ l: 'CURP', v: c.curp || '' }, { l: 'Fecha de nacimiento', v: c.fecha_nac || '' });
-  else cli.push({ l: 'Fecha de constitución', v: c.fecha_const || '' });
-  cli.push({ l: 'País de nacionalidad', v: (esPF ? c.pais_nac2 : c.pais_nac) || '' });
-  if (c.tipo !== 'FIDEICOMISO')
-    cli.push({ l: 'Número de identificación', v: c.num_id || '' },
-             { l: 'Identificación oficial y autoridad que la emite', v: [c.tipo_id, c.autoridad_id].filter(Boolean).join(' / ') });
-  cli.push(
-    { l: 'Domicilio (calle, número y código postal)', v: [[c[pd + 'calle'], c[pd + 'num_ext']].filter(Boolean).join(' '),
-        c[pd + 'num_int'] ? 'int. ' + c[pd + 'num_int'] : '', c[pd + 'cp'] ? 'C.P. ' + c[pd + 'cp'] : ''].filter(Boolean).join(', ') },
-    { l: 'Colonia, municipio y estado', v: [c[pd + 'colonia'], c[pd + 'municipio'] || c[pd + 'ciudad'], edo, paisDom].filter(Boolean).join(', ') },
-    c.tipo === 'FIDEICOMISO'
-      ? { l: 'Objeto del fideicomiso', v: c.objeto_fideicomiso || '' }
-      : { l: 'Actividad o giro económico', v: esPF ? (actPFLabel(c.actividad_pf) || c.actividad || '') : (giroPMLabel(c.actividad_scian) || c.actividad || '') },
-    { l: 'Correo electrónico', v: c.email || '' }
-  );
-  s.push({ titulo: 'Sección II — Identificación del cliente', ref: refId, items: cli });
-
-  // III. Identificacion del beneficiario controlador (un bloque por persona)
+  // II. Identificacion del beneficiario controlador (un bloque por persona)
   var reales = fbcPersonas(c), per = reales.length ? reales : [{}];
   var nom = function(p){ return [p.nombre, p.ap_pat, p.ap_mat].filter(Boolean).join(' '); };
   var subt = function(p, i){
@@ -13521,31 +13495,34 @@ function fbcSecciones(c) {
       { l: 'Correo electrónico', v: p.email || '' }, { l: 'Teléfono con clave de larga distancia y extensión, o móvil', v: p.telefono || '' },
       { l: 'Documentos que identifican al beneficiario controlador (marque los que se entregan)', chk: FBC_DOCS });
   });
-  s.push({ titulo: 'Sección III — Identificación del beneficiario controlador', ref: 'Arts. 3, fracción III, y 18, fracción III, de la LFPIORPI', items: ident });
+  s.push({ titulo: 'Sección II — Identificación del beneficiario controlador', ref: 'Arts. 3, fracción III, y 18, fracción III, de la LFPIORPI', items: ident });
 
-  // IV. Tipo de control
+  // III. Tipo de control
   var ctl = [];
   per.forEach(function(p, i){
     if (per.length > 1 || nom(p)) ctl.push({ sub: subt(p, i) });
     ctl.push(
       { l: 'Porcentaje de participación accionaria (puede indicar que no aplica)', v: p.pct ? p.pct + ' %' : '' },
       { l: 'Naturaleza del control', op: ['Directo', 'Indirecto', 'Ambos'], v: '' },
-      { l: 'Descripción del mecanismo de control (p. ej. accionista mayoritario, apoderado, fideicomisario)', v: p.control || '', full: true },
+      // Persona moral: lista con las opciones del alta; los demas tipos lo describen con texto.
+      c.tipo === 'PM_MEX'
+        ? { l: 'Descripción del mecanismo de control', sel: CONTROL_BC_PM, v: p.control || '', full: true }
+        : { l: 'Descripción del mecanismo de control (p. ej. accionista mayoritario, apoderado, fideicomisario)', v: p.control || '', full: true },
       { nota: 'Cadena de titularidad o estructura de control (si aplica)' },
       { l: 'Nivel 1 — entidad o persona (nombre o razón social)', v: '' }, { l: 'Porcentaje de participación en el nivel 2', v: '' },
       { l: 'Nivel 2 — entidad o persona (nombre o razón social)', v: '' }, { l: 'Porcentaje de participación en el nivel 3', v: '' },
       { l: 'Nivel 3 — entidad o persona (nombre o razón social)', v: '' }, { l: 'Porcentaje de participación en el nivel 4', v: '' });
   });
-  s.push({ titulo: 'Sección IV — Tipo de control', items: ctl });
+  s.push({ titulo: 'Sección III — Tipo de control', items: ctl });
 
-  // V. Personas politicamente expuestas, con el estatus PEP del expediente
+  // IV. Personas politicamente expuestas, con el estatus PEP del expediente
   var est = c.estatus_pep || 'NO APLICA';
   var esPep = ['Activo', 'Inactivo', 'Vencido'].indexOf(est) >= 0, esFam = est === 'Familiar' || est === 'Relacionado a PEP';
   var cargo = est === 'NO APLICA' ? '' : [c.pep_cargo, c.pep_dependencia].filter(Boolean).join(', ');
   if (cargo && c.pep_fecha_inicio) cargo += ' (desde el ' + c.pep_fecha_inicio + (c.pep_fecha_fin ? ' hasta el ' + c.pep_fecha_fin : ', en funciones') + ')';
   var nomPep = !esPep ? '' : esPF ? nombreCliente(c)
     : (c.pep_persona ? c.pep_persona + (c.pep_persona_parte ? ' (' + c.pep_persona_parte + ')' : '') : '');
-  s.push({ titulo: 'Sección V — Personas políticamente expuestas (PEP)', ref: 'Art. 18, fracciones VIII y X, de la LFPIORPI', items: [
+  s.push({ titulo: 'Sección IV — Personas políticamente expuestas (PEP)', ref: 'Art. 18, fracciones VIII y X, de la LFPIORPI', items: [
     { l: esPF ? '¿El cliente es PEP?' : '¿El titular o algún participante de la entidad es PEP?', op: ['Sí', 'No'], v: esPep ? 'Sí' : 'No' },
     { l: 'Cargo público y entidad donde se desempeña', v: cargo },
     { l: '¿Es familiar de una PEP o está relacionado con alguna?', op: ['Sí', 'No'], v: esFam ? 'Sí' : 'No' },
@@ -13553,12 +13530,12 @@ function fbcSecciones(c) {
     { l: 'Nombre completo de la PEP participante de la entidad o de la PEP con quien se vincula', v: nomPep, full: true }
   ] });
 
-  // VI. Multiples beneficiarios controladores
+  // V. Multiples beneficiarios controladores
   var n = reales.length;
-  s.push({ titulo: 'Sección VI — Declaración de múltiples beneficiarios controladores', ref: 'Art. 18, fracción III, de la LFPIORPI, cuando existan dos o más beneficiarios controladores', items: [
+  s.push({ titulo: 'Sección V — Declaración de múltiples beneficiarios controladores', ref: 'Art. 18, fracción III, de la LFPIORPI, cuando existan dos o más beneficiarios controladores', items: [
     { l: '¿Hay otros beneficiarios controladores?', op: ['Sí', 'No'], v: n ? (n > 1 ? 'Sí' : 'No') : '' },
     { l: 'Número total de beneficiarios controladores identificados', v: n ? String(n) : '' },
-    { nota: 'Cada beneficiario controlador se identifica en su propio bloque de las secciones III y IV.' }
+    { nota: 'Cada beneficiario controlador se identifica en su propio bloque de las secciones II y III.' }
   ] });
   return s;
 }
@@ -13575,12 +13552,12 @@ function specFormularioBC(c) {
     + (FCC_ANEXO[c.tipo] || '') + '. La información y documentación se custodian y conservan en términos del artículo 18, fracción IV, de la LFPIORPI. Los datos personales se tratan '
     + 'conforme a la Ley Federal de Protección de Datos Personales en Posesión de los Particulares y al aviso de privacidad de ' + entNom + '.';
   var bloques = fbcSecciones(c).concat([
-    { titulo: 'Sección VII — Declaración y firma',
+    { titulo: 'Sección VI — Declaración y firma',
       textos: [{ t: 'DECLARACIÓN: Bajo protesta de decir verdad, el suscrito manifiesta que la información proporcionada en el presente formulario es verdadera, '
         + 'completa y actualizada, y que las operaciones a realizar tienen un origen lícito.', size: 8, lh: 10.6 }],
       lugarFecha: true,
       firmas: [{ titulo: 'FIRMA DEL DECLARANTE', nombre: fir.nombre, cargo: fccAcentos(fir.cargo) }] },
-    { titulo: 'Sección VIII — Uso interno del área de cumplimiento', items: [
+    { titulo: 'Sección VII — Uso interno del área de cumplimiento', items: [
       { l: 'Fecha de la revisión', v: '' }, { l: 'Fecha de la firma', v: '' },
       { l: 'Observaciones o notas adicionales', v: '', lineas: 3 }
     ] },
