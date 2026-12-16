@@ -9014,65 +9014,14 @@ function completarDDR() {
     screeningDDR(c);
   });
 }
-// PDF del cuestionario ya llenado, con las personas que pide el art. 23 Ter 4,
-// para firmarlo.
+// PDF para firma: el mismo Cuestionario Ampliado de Conocimiento del Cliente,
+// con lo que esta en pantalla aunque no se haya guardado. Con riesgo alto
+// lleva tambien las personas que pide el art. 23 Ter 4.
 function pdfCuestionarioDDR() {
   var c = App.clienteActual; if (!c) return;
-  var r = document.getElementById('ddr-actividad') ? ddrLeerDom() : (c.ddr || {});
-  var q = r.cuestionario || {};
-  cargarJsPDF(function(){
-    if (!(window.jspdf && window.jspdf.jsPDF)) return;
-    var doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
-    var L = 15, W = 180, y = 16;
-    var txt = function(s, size, bold){
-      doc.setFontSize(size); doc.setFont('helvetica', bold ? 'bold' : 'normal');
-      doc.splitTextToSize(String(s || ''), W).forEach(function(ln){ if (y > 280) { doc.addPage(); y = 16; } doc.text(ln, L, y); y += size * 0.45 + 0.8; });
-    };
-    var par = function(p, v){ txt(p, 10, true); txt(v || '________________________________________', 10, false); y += 2; };
-    var etq = function(cat, v){ var o = cat.filter(function(x){ return x[0] === v; })[0]; return o ? o[1] : (v || ''); };
-    var lista = function(titulo, k, fmt, vacio){
-      txt(titulo, 10, true);
-      var filas = r[k] || [];
-      if (!filas.length) txt(vacio, 10, false);
-      filas.forEach(function(p, i){ txt((i + 1) + '. ' + fmt(p), 10, false); });
-      y += 2;
-    };
-    var n = 8;
-    txt('Cuestionario de identificacion del cliente', 14, true);
-    txt('Debida diligencia reforzada para clientes de grado de riesgo alto (arts. 23 Ter 3 y 23 Ter 4 de las Reglas de la LFPIORPI)', 9, false);
-    y += 3;
-    txt('Cliente: ' + nombreCliente(c) + '    Numero: ' + nStr(c.num_cliente) + '    RFC: ' + (c.rfc || '-'), 10, false);
-    txt('Tipo: ' + labelTipo(c.tipo) + '    Entidad: ' + (c.entidad_nombre || '') + '    Fecha: ' + hoy(), 10, false);
-    y += 4;
-    par('1. Actividad preponderante', q.actividad);
-    par('2. Antiguedad en la actividad (anios)', q.antiguedad);
-    par('3. Ingreso mensual aproximado (MXN)', q.ingreso ? fmtMXN(q.ingreso) : '');
-    par('4. Origen de los recursos de la operacion', q.origen);
-    par('5. Documento que soporta el origen de los recursos', q.soporte);
-    par('6. Destino del inmueble', q.destino ? etq(DDR_DESTINOS, q.destino) + (q.destino === 'OTRO' && q.destino_otro ? ': ' + q.destino_otro : '') : '');
-    par('7. Proposito de la relacion con la empresa', q.proposito);
-    if (ddrEsPF(c)) {
-      lista((n++) + '. Conyuge y dependientes economicos', 'familiares', function(p){
-        return [p.nombre, etq(DDR_PARENTESCOS, p.parentesco), 'nacimiento ' + (p.fecha_nac || '-'), p.nacionalidad, p.rfc_curp, p.ocupacion].filter(Boolean).join(' · ');
-      }, r.sin_familiares ? 'Declara que no tiene conyuge ni dependientes economicos.' : '________________________________________');
-      lista((n++) + '. Sociedades y asociaciones con vinculos patrimoniales', 'sociedades', function(p){
-        return [p.razon_social, p.rfc, p.participacion ? p.participacion + '%' : ''].filter(Boolean).join(' · ');
-      }, r.sin_sociedades ? 'Declara que no tiene vinculos patrimoniales con sociedades o asociaciones.' : '________________________________________');
-    }
-    if (ddrEsPM(c)) {
-      lista((n++) + '. Accionistas o socios principales', 'accionistas', function(p){
-        return [p.nombre, etq(DDR_LISTAS.accionistas[1][2], p.tipo), p.rfc, p.participacion ? p.participacion + '%' : '', p.nacionalidad].filter(Boolean).join(' · ');
-      }, '________________________________________');
-    }
-    y += 2;
-    txt('Declaro bajo protesta de decir verdad que la informacion de este cuestionario es veridica y que los recursos de la operacion no provienen de actividades ilicitas.', 10, false);
-    y += 22;
-    if (y > 270) { doc.addPage(); y = 40; }
-    doc.line(L, y, L + 75, y); doc.line(L + 105, y, L + W, y); y += 5;
-    txt('Firma del cliente o de su representante', 9, false);
-    doc.text('Nombre y firma de quien aplica el cuestionario', L + 105, y - 4.6);
-    doc.save('Cuestionario_DDR_' + nStr(c.num_cliente) + '.pdf');
-  });
+  var cc = JSON.parse(JSON.stringify(c));
+  cc.ddr = document.getElementById('ddr-actividad') ? ddrLeerDom() : (c.ddr || {});
+  generarCuestionarioAmpliado(cc);
 }
 
 // ── Pestana "Contratos" (arrendamiento) ──
@@ -13596,6 +13545,42 @@ function construirFormularioBCPDF(c) { return construirPDFFormato(c, specFormula
 // datos toma las respuestas guardadas en esa pestana, si las hay; los campos
 // sin respuesta se imprimen vacios, igual que en el formato en blanco.
 var CUA_TIPO_DOC = 'Cuestionario Ampliado PLD';
+// Riesgo alto: el cuestionario lleva tambien las personas que pide el art. 23
+// Ter 4 (persona fisica: conyuge, dependientes y sociedades; persona moral:
+// accionistas). Cada lista imprime al menos dos bloques, llenos o vacios.
+function cuaPersonasAlto(c) {
+  if (c.riesgo !== 'Alto') return [];
+  var r = c.ddr || {}, it = [];
+  var lista = function(k){ var a = (r[k] || []).slice(); while (a.length < 2) a.push({}); return a; };
+  var etq = function(cat, v){ var o = cat.filter(function(x){ return x[0] === v; })[0]; return o ? fccAcentos(o[1]).replace(/^Conyuge$/, 'Cónyuge') : (v || ''); };
+  var pct = function(v){ return v ? v + ' %' : ''; };
+  if (ddrEsPF(c)) {
+    it.push({ l: '8. ¿Tiene cónyuge, concubina o concubino, o dependientes económicos?', op: ['Sí', 'No'], v: r.sin_familiares ? 'No' : (r.familiares || []).length ? 'Sí' : '', full: true });
+    lista('familiares').forEach(function(p, i){
+      it.push({ sub: 'Cónyuge o dependiente económico ' + (i + 1) },
+        { l: 'Nombre completo', v: p.nombre || '' }, { l: 'Parentesco', v: p.parentesco ? etq(DDR_PARENTESCOS, p.parentesco) : '' },
+        { l: 'Fecha de nacimiento', v: p.fecha_nac || '' }, { l: 'Nacionalidad', v: p.nacionalidad || '' },
+        { l: 'RFC o CURP', v: p.rfc_curp || '' }, { l: 'Ocupación', v: p.ocupacion || '' });
+    });
+    it.push({ l: '9. ¿Tiene vínculos patrimoniales con sociedades o asociaciones?', op: ['Sí', 'No'], v: r.sin_sociedades ? 'No' : (r.sociedades || []).length ? 'Sí' : '', full: true });
+    lista('sociedades').forEach(function(p, i){
+      it.push({ sub: 'Sociedad o asociación ' + (i + 1) },
+        { l: 'Razón social', v: p.razon_social || '' }, { l: 'RFC', v: p.rfc || '' },
+        { l: 'Porcentaje de participación', v: pct(p.participacion) });
+    });
+  }
+  if (ddrEsPM(c)) {
+    it.push({ nota: '8. Accionistas o socios principales del cliente.' });
+    lista('accionistas').forEach(function(p, i){
+      it.push({ sub: 'Accionista o socio principal ' + (i + 1) },
+        { l: 'Nombre o razón social', v: p.nombre || '' },
+        { l: 'Tipo de persona', op: ['Persona física', 'Persona moral'], v: p.tipo === 'PF' ? 'Persona física' : p.tipo === 'PM' ? 'Persona moral' : '' },
+        { l: 'RFC', v: p.rfc || '' }, { l: 'Porcentaje de participación', v: pct(p.participacion) },
+        { l: 'Nacionalidad o país de constitución', v: p.nacionalidad || '' });
+    });
+  }
+  return it.length ? [{ titulo: 'Sección III — Personas relacionadas con el cliente (art. 23 Ter 4)', items: it }] : [];
+}
 function cuaEstado(c) {
   if (!c) return { ok: false, motivo: 'Expediente no cargado.' };
   if (c.estatus === 'Bloqueado' || c.bloqueo_scr) return { ok: false, motivo: 'El cliente esta bloqueado: no se genera el cuestionario.' };
@@ -13619,16 +13604,16 @@ function specCuestionarioAmpliado(c) {
   var dest = DDR_DESTINOS.map(function(d){ return fccAcentos(d[1]).replace(/^Casa habitacion$/, 'Casa habitación'); });
   var iDest = DDR_DESTINOS.map(function(d){ return d[0]; }).indexOf(q.destino);
   var fir = fccFirmante(c);
-  var fund = 'Este cuestionario forma parte del expediente único de identificación del cliente y se aplica a los clientes con grado de riesgo medio o alto, '
-    + 'en cumplimiento de los artículos 17, fracciones V y XV, y 18, fracciones I y II, de la Ley Federal para la Prevención e Identificación de Operaciones con '
-    + 'Recursos de Procedencia Ilícita (LFPIORPI), que obligan a quien realiza actividades vulnerables a identificar a sus clientes y a recabar información sobre su '
-    + 'actividad u ocupación. Recaba la información del cuestionario de identificación de la debida diligencia reforzada (art. 23 Ter 3 de las Reglas de Carácter General '
-    + 'a que se refiere la LFPIORPI). La información y documentación se custodian y conservan en términos del artículo 18, fracción IV, de la LFPIORPI. Los datos personales '
-    + 'se tratan conforme a la Ley Federal de Protección de Datos Personales en Posesión de los Particulares y al aviso de privacidad de ' + entNom + '.';
+  var fund = 'Este cuestionario forma parte del expediente único de identificación del cliente y se aplica a los clientes en cumplimiento de los artículos 17, '
+    + 'fracciones V y XV, y 18, fracciones I y II, de la Ley Federal para la Prevención e Identificación de Operaciones con Recursos de Procedencia Ilícita (LFPIORPI), '
+    + 'que obligan a quien realiza actividades vulnerables a identificar a sus clientes y a recabar información sobre su actividad u ocupación. Recabar la información '
+    + 'del cuestionario de identificación de la debida diligencia reforzada (art. 23 Ter 3 de las Reglas de Carácter General a que se refiere la LFPIORPI). '
+    + 'La información y documentación se custodian y conservan en términos del artículo 18, fracción IV, de la LFPIORPI. Los datos personales se tratan conforme a la '
+    + 'Ley Federal de Protección de Datos Personales en Posesión de los Particulares y al aviso de privacidad de ' + entNom + '.';
   return {
     clave: 'cua',
-    encabezado: 'CUESTIONARIO AMPLIADO PLD',
-    titulo: 'CUESTIONARIO AMPLIADO DE IDENTIFICACIÓN DEL CLIENTE',
+    encabezado: 'CUESTIONARIO AMPLIADO DE CONOCIMIENTO DEL CLIENTE',
+    titulo: 'CUESTIONARIO AMPLIADO DE CONOCIMIENTO DEL CLIENTE',
     subtitulo: fccAcentos(FCC_TIPO_LARGO[c.tipo] || labelTipo(c.tipo)) + '  ·  Clientes con grado de riesgo medio o alto',
     fundamento: fund,
     nota: 'Los datos se tomaron del expediente del cliente. Cada dato está en un campo editable: revíselos, complete los que están en blanco y corrija lo necesario antes de firmar.',
@@ -13648,18 +13633,19 @@ function specCuestionarioAmpliado(c) {
         { l: 'Si el destino es otro, especifíquelo', v: q.destino === 'OTRO' ? (q.destino_otro || '') : '' },
         { l: '7. Propósito de la relación con ' + entNom, v: q.proposito || '', full: true, lineas: 2 }
       ] },
+    ].concat(cuaPersonasAlto(c), [
       { titulo: 'Declaración y firmas',
         textos: [{ t: 'Declaro bajo protesta de decir verdad que la información de este cuestionario es verídica y que los recursos de la operación no provienen de actividades ilícitas.', size: 8, lh: 10.6 }],
         lugarFecha: true,
         firmas: [{ titulo: fir.titulo, nombre: fir.nombre, cargo: fccAcentos(fir.cargo) },
                  { titulo: 'NOMBRE Y FIRMA DE QUIEN APLICA EL CUESTIONARIO', nombre: '', cargo: 'Funcionario de ' + entNom }] }
-    ],
+    ]),
     pie: 'Documento confidencial',
-    meta: 'Cuestionario Ampliado PLD'
+    meta: 'Cuestionario Ampliado de Conocimiento del Cliente'
   };
 }
-function generarCuestionarioAmpliado() {
-  var c = App.clienteActual;
+function generarCuestionarioAmpliado(cx) {   // cx: el cliente con lo que esta en pantalla (debida diligencia)
+  var c = cx || App.clienteActual;
   var e = cuaEstado(c);
   if (!e.ok) { toast(e.motivo, 'w'); return; }
   toast('Generando el cuestionario...');
@@ -13667,7 +13653,7 @@ function generarCuestionarioAmpliado() {
     if (!(window.PDFLib && window.PDFLib.PDFDocument)) return;
     construirPDFFormato(c, specCuestionarioAmpliado(c)).then(function(bytes){
       var nom = nombreCliente(c).replace(/[^a-zA-Z0-9_\-]/g, '_').substring(0, 40);
-      descargarPDFFormato(bytes, 'Cuestionario_Ampliado_PLD_' + nStr(c.num_cliente) + '_' + nom + '.pdf');
+      descargarPDFFormato(bytes, 'Cuestionario_Ampliado_Conocimiento_Cliente_' + nStr(c.num_cliente) + '_' + nom + '.pdf');
       toast('Cuestionario descargado. Firmado, subelo en esta misma fila.', 's');
     }).catch(function(err){
       console.error('[CUA]', err);
@@ -19887,7 +19873,7 @@ var CAP_CATEGORIAS = ['Material de Capacitacion','Formatos','Manuales','Normativ
 // domicilio en Mexico, dos beneficiarios controladores) y despues se vacian
 // todos los datos. Solo quedan los que eligen el formato: tipo de persona,
 // actividad y la entidad que es el sujeto obligado.
-var FMT_BLANCO_FIJOS = ['Tipo de persona', 'Tipo de cliente', 'Entidad', 'Nombre o razón social del sujeto obligado'];
+var FMT_BLANCO_FIJOS = ['Tipo de persona', 'Tipo de cliente', 'Entidad', 'Nombre o razón social del sujeto obligado', 'Grado de riesgo'];
 function clienteEspecimen(tipo, arr, entId) {
   var c = { _blanco: true, tipo: tipo, es_arrendamiento: arr ? 'SI' : 'NO', entidad_id: entId,
             estatus_pep: 'Activo', pep_persona: 'X', tiene_dueno_ben: 'SI', nombre_fraccionamiento: 'X' };
@@ -19925,12 +19911,13 @@ function capFormatosBlancoHtml() {
     + '<div class="fg"><label class="lbl">Tipo de persona</label>' + sel('fmtb_tipo', ['PF_MEX', 'PF_EXT', 'PM_MEX', 'PM_SIMP', 'FIDEICOMISO'].map(function(t){
         return [t, fccAcentos(FCC_TIPO_LARGO[t]) + ' (Anexo ' + FCC_ANEXO[t] + ')']; })) + '</div>'
     + '<div class="fg"><label class="lbl">Actividad</label>' + sel('fmtb_arr', [['NO', 'Compraventa de inmuebles (Fr. V)'], ['SI', 'Arrendamiento (Fr. XV)']]) + '</div>'
+    + '<div class="fg"><label class="lbl">Riesgo (solo cuestionario ampliado)</label>' + sel('fmtb_riesgo', [['Medio', 'Medio'], ['Alto', 'Alto (con debida diligencia reforzada)']]) + '</div>'
     + (todas ? '<div class="fg"><label class="lbl">Entidad</label>' + sel('fmtb_ent', ENTIDADES.map(function(e){ return [e.id, e.nombre]; })) + '</div>' : '')
     + '</div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
     + '<button class="btn btn-sm btn-p" onclick="descargarFormatoBlanco(\'fcc\')">&#8595; Formato de Conocimiento del Cliente</button>'
     + '<button class="btn btn-sm btn-p" onclick="descargarFormatoBlanco(\'fbc\')">&#8595; Formulario de Beneficiario Controlador y PEP</button>'
-    + '<button class="btn btn-sm btn-p" onclick="descargarFormatoBlanco(\'cua\')">&#8595; Cuestionario Ampliado PLD</button>'
+    + '<button class="btn btn-sm btn-p" onclick="descargarFormatoBlanco(\'cua\')">&#8595; Cuestionario Ampliado de Conocimiento del Cliente</button>'
     + '</div>'
     + '<div style="font-size:11px;color:var(--tx3);margin-top:8px">El formulario de beneficiario controlador aplica a persona moral y fideicomiso, y a persona física cuando declara dueño beneficiario. El cuestionario ampliado aplica a clientes con grado de riesgo medio o alto.</div>'
     + '</div></div>';
@@ -19944,10 +19931,11 @@ function descargarFormatoBlanco(cual) {
   cargarPDFLib(function(){
     if (!(window.PDFLib && window.PDFLib.PDFDocument)) return;
     var c = clienteEspecimen(tipo, arr, entId);
+    if (cual === 'cua') c.riesgo = v('fmtb_riesgo') || 'Medio';
     var spec = vaciarSpecFormato(cual === 'cua' ? specCuestionarioAmpliado(c) : cual === 'fbc' ? specFormularioBC(c) : specFormatoConocimiento(c));
     construirPDFFormato(c, spec).then(function(bytes){
-      descargarPDFFormato(bytes, ({ fbc: 'Formulario_Beneficiario_Controlador_PEP', cua: 'Cuestionario_Ampliado_PLD' }[cual] || 'Formato_Conocimiento_Cliente')
-        + '_en_blanco_' + tipo + '_' + (arr ? 'FrXV' : 'FrV') + '.pdf');
+      descargarPDFFormato(bytes, ({ fbc: 'Formulario_Beneficiario_Controlador_PEP', cua: 'Cuestionario_Ampliado_Conocimiento_Cliente' }[cual] || 'Formato_Conocimiento_Cliente')
+        + '_en_blanco_' + tipo + (cual === 'cua' ? '_Riesgo' + c.riesgo : '_' + (arr ? 'FrXV' : 'FrV')) + '.pdf');
       toast('Formato en blanco descargado', 's');
     }).catch(function(err){
       console.error('[FMT BLANCO]', err);
