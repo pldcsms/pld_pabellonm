@@ -12823,32 +12823,8 @@ function fccPares(html) {
 function fccSecciones(c) {
   var s = [];
   var add = function(titulo, items){ if (items && items.length) s.push({ titulo: titulo, items: items }); };
-  // Datos generales del expediente: lo que pide la primera tarjeta del
-  // formulario de alta (la ficha los muestra en su encabezado, no en una pestana).
+  // Ningun tipo de persona lleva en el formato los datos generales del expediente.
   var esArr = c.es_arrendamiento === 'SI';
-  var ent = ENTIDADES.filter(function(x){ return x.id === c.entidad_id; })[0] || {};
-  var ase = ASESORES.filter(function(a){ return a.id === c.asesor_id; })[0];
-  var exp = [
-    { l: 'Número de cliente', v: nStr(c.num_cliente) },
-    { l: 'Entidad', v: ent.nombre || c.entidad_nombre || c.entidad_id || '' },
-    { l: 'Tipo de persona', v: fccAcentos(FCC_TIPO_LARGO[c.tipo] || labelTipo(c.tipo)) + ' (Anexo ' + (FCC_ANEXO[c.tipo] || '') + ')' },
-    { l: 'Estatus del cliente', v: c.estatus || '' },
-    { l: 'Fecha de alta', v: String(c.fecha_alta || '').substring(0, 10) }
-  ];
-  if (c.fecha_baja) exp.push({ l: 'Fecha de baja', v: String(c.fecha_baja).substring(0, 10) });
-  exp.push({ l: 'Asesor comercial responsable', v: (ase && ase.nombre) || c.asesor_nombre || '' });
-  exp.push({ l: 'Tipo de cliente', v: esArr ? TIPO_CLIENTE_FRAC.SI : TIPO_CLIENTE_FRAC.NO });
-  if (esArr) exp.push({ l: 'Inmueble arrendado / establecimiento', v: c.inmueble_arrendado || '' });
-  else {
-    var inms = inmueblesDe(c);
-    if (inms.length > 1) exp.push({ l: 'Inmuebles', v: inms.map(function(k){ return textoInmueble(k); }).join('\n') });
-    else {
-      exp.push({ l: 'Fraccionamiento', v: c.nombre_fraccionamiento || (inms[0] && inms[0].fraccionamiento) || '' });
-      exp.push({ l: 'Número de lote', v: c.lote_inmueble || (inms[0] && inms[0].lote) || '' });
-    }
-  }
-  // Persona fisica: el formato no lleva los datos generales del expediente.
-  if (c.tipo !== 'PF_MEX' && c.tipo !== 'PF_EXT') add('Datos generales del expediente', exp);
   var gen = fccPares(renderDatosGenerales(c));
   // Los datos PEP van en su propia seccion.
   var ES_PEP = /PEP|^Dependencia de adscripci|^Periodo del cargo$|^Ingreso mensual declarado$/;
