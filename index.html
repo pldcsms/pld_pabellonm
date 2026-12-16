@@ -12903,6 +12903,10 @@ function fccSecciones(c) {
   var ES_PEP = /PEP|^Dependencia de adscripci|^Periodo del cargo$|^Ingreso mensual declarado$/;
   var pep = gen.filter(function(p){ return p.l && ES_PEP.test(p.l); });
   gen = gen.filter(function(p){ return !(p.l && ES_PEP.test(p.l)); });
+  // Con datos se imprime todo, como en el formato en blanco: si el cliente no es PEP, los datos del cargo van vacios.
+  if (!pep.some(function(p){ return p.l === 'Cargo del PEP'; })) {
+    pep = pep.concat(fccPares(fichaCargoPEP({ tipo: c.tipo, estatus_pep: 'Activo' })).map(function(p){ return { l: p.l, v: '' }; }));
+  }
   // Apoderado: pregunta de Si o No.
   gen = gen.map(function(p){
     if (p.l !== 'Actua a traves de apoderado') return p;
@@ -12912,7 +12916,7 @@ function fccSecciones(c) {
   add('Datos de identificación', gen);
   if (c.tipo === 'PF_EXT') {
     add('Domicilio en el país de residencia', fccPares(renderDomicilio(c, 'res_')));
-    if (c.tiene_dom_mx === 'SI') add('Domicilio en México', fccPares(renderDomicilio(c, 'mx_')));
+    add('Domicilio en México', fccPares(renderDomicilio(c.tiene_dom_mx === 'SI' ? c : {}, 'mx_')));   // sin domicilio en Mexico, los campos van vacios
   } else {
     add('Domicilio', fccPares(renderDomicilio(c, '')));
   }
@@ -12924,7 +12928,8 @@ function fccSecciones(c) {
   // se declaran en el Formulario de Beneficiario Controlador y PEP. Solo regimen simplificado los lleva aqui.
   if (c.tipo === 'PM_SIMP') {
     var db = fccPares(renderDuenBen(c));
-    if (c.tiene_dueno_ben === 'SI' && db.length > 2) db.splice(2, 0, { sub: 'Datos del dueño beneficiario' });
+    if (c.tiene_dueno_ben !== 'SI') db = db.concat(fccPares(renderDuenBen({ tipo: c.tipo, tiene_dueno_ben: 'SI' })).slice(2).map(function(p){ return p.sub ? p : { l: p.l, v: '' }; }));   // datos vacios, como en el formato en blanco
+    if (db.length > 2) db.splice(2, 0, { sub: 'Datos del dueño beneficiario' });
     add('Dueño beneficiario', db);
   }
   // Perfil transaccional declarado (el vigente del expediente). El tipo de
@@ -12939,7 +12944,7 @@ function fccSecciones(c) {
   var editables = { ptx_arr_origen: 1, ptx_cv_origen: 1, razon_opera_mx: 1, canal_operacion: 1 };   // Otro o intermediario llevan su detalle
   (esArr ? FILAS_PTX_ARR : FILAS_PTX_CV).forEach(function(f){
     var v = fmtCampoPtx(f[0], c);
-    if (!v && f[0] === 'razon_opera_mx') return;   // solo aplica a extranjeros
+    if (!v && f[0] === 'razon_opera_mx' && c.tipo !== 'PF_EXT') return;   // solo aplica a extranjeros; en ellos se imprime aunque este vacia
     var it = { l: fccAcentos(f[1]), v: v === '-' ? '' : v };
     if (listas[f[0]]) {
       it.sel = listas[f[0]].map(function(o){ return fccAcentos(o[1]); });
@@ -13472,10 +13477,12 @@ function fbcSecciones(c) {
   ] });
 
   // II. Identificacion del beneficiario controlador (un bloque por persona)
-  var reales = fbcPersonas(c), per = reales.length ? reales : [{}];
+  var reales = fbcPersonas(c), per = reales.slice();
+  // Con datos se imprimen al menos los bloques del formato en blanco (dos en persona moral y fideicomiso).
+  while (per.length < (c.tipo === 'PM_MEX' || c.tipo === 'FIDEICOMISO' ? 2 : 1)) per.push({});
   var nom = function(p){ return [p.nombre, p.ap_pat, p.ap_mat].filter(Boolean).join(' '); };
   var subt = function(p, i){
-    return (esPF ? 'Dueño beneficiario declarado por el cliente' : 'Beneficiario controlador ' + (i + 1) + ' de ' + per.length) + (nom(p) ? ': ' + nom(p) : '');
+    return (esPF ? 'Dueño beneficiario declarado por el cliente' : 'Beneficiario controlador ' + (i + 1) + (reales.length > 1 && i < reales.length ? ' de ' + reales.length : '')) + (nom(p) ? ': ' + nom(p) : '');
   };
   var ident = [{ nota: 'Se considera beneficiario controlador a la persona física que, directa o indirectamente, ejerce el control sobre el cliente o en cuyo nombre se realiza la operación. '
     + 'En personas morales incluye a quien posee el 25 % o más del capital o ejerce el control de hecho. Obligatorio para personas morales y fideicomisos; en persona física, cuando declara que sí conoce a un dueño beneficiario.' }];
