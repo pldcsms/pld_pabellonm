@@ -12763,7 +12763,9 @@ function renderDocs() {
         // Debajo del formato de conocimiento: generarlo con los datos del expediente
         + (td===FCC_TIPO_DOC ? fccBtnHtml(c) : '')
         // Debajo del formulario de beneficiario controlador y PEP: generarlo
-        + (td===FBC_TIPO_DOC ? fbcBtnHtml(c) : '');
+        + (td===FBC_TIPO_DOC ? fbcBtnHtml(c) : '')
+        // Debajo del cuestionario ampliado: generarlo
+        + (td===CUA_TIPO_DOC ? cuaBtnHtml(c) : '');
     }
 
     if (oblDocs.length) {
@@ -13588,6 +13590,91 @@ function specFormularioBC(c) {
 }
 
 function construirFormularioBCPDF(c) { return construirPDFFormato(c, specFormularioBC(c)); }
+
+// Cuestionario Ampliado PLD (clientes de riesgo medio o alto): la primera parte
+// del cuestionario de identificacion de la debida diligencia reforzada. Con
+// datos toma las respuestas guardadas en esa pestana, si las hay; los campos
+// sin respuesta se imprimen vacios, igual que en el formato en blanco.
+var CUA_TIPO_DOC = 'Cuestionario Ampliado PLD';
+function cuaEstado(c) {
+  if (!c) return { ok: false, motivo: 'Expediente no cargado.' };
+  if (c.estatus === 'Bloqueado' || c.bloqueo_scr) return { ok: false, motivo: 'El cliente esta bloqueado: no se genera el cuestionario.' };
+  if (c.estatus === 'Baja') return { ok: false, motivo: 'El cliente esta dado de baja.' };
+  return { ok: true, motivo: '' };
+}
+function cuaBtnHtml(c) {
+  var e = cuaEstado(c);
+  var contenido = e.ok
+    ? '<button class="btn btn-sm btn-p" onclick="generarCuestionarioAmpliado()">&#128196; Generar cuestionario para firma</button>'
+      + '<span style="font-size:12px;color:var(--tx3)">PDF editable con los datos del expediente; lo que falta va en blanco. Firmado, subelo con "Subir".</span>'
+    : '<button class="btn btn-sm" disabled style="opacity:.55;cursor:not-allowed">&#128196; Generar cuestionario para firma</button>'
+      + '<span style="font-size:12px;color:var(--am)">' + capEsc(e.motivo) + '</span>';
+  return '<div style="margin:4px 0 14px;padding:12px 14px;border:1px dashed var(--brd);border-radius:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
+    + contenido + '</div>';
+}
+function specCuestionarioAmpliado(c) {
+  var ent = ENTIDADES.filter(function(x){ return x.id === c.entidad_id; })[0] || {};
+  var entNom = ent.nombre || c.entidad_nombre || c.entidad_id || '';
+  var q = (c.ddr && c.ddr.cuestionario) || {};
+  var dest = DDR_DESTINOS.map(function(d){ return fccAcentos(d[1]).replace(/^Casa habitacion$/, 'Casa habitación'); });
+  var iDest = DDR_DESTINOS.map(function(d){ return d[0]; }).indexOf(q.destino);
+  var fir = fccFirmante(c);
+  var fund = 'Este cuestionario forma parte del expediente único de identificación del cliente y se aplica a los clientes con grado de riesgo medio o alto, '
+    + 'en cumplimiento de los artículos 17, fracciones V y XV, y 18, fracciones I y II, de la Ley Federal para la Prevención e Identificación de Operaciones con '
+    + 'Recursos de Procedencia Ilícita (LFPIORPI), que obligan a quien realiza actividades vulnerables a identificar a sus clientes y a recabar información sobre su '
+    + 'actividad u ocupación. Recaba la información del cuestionario de identificación de la debida diligencia reforzada (art. 23 Ter 3 de las Reglas de Carácter General '
+    + 'a que se refiere la LFPIORPI). La información y documentación se custodian y conservan en términos del artículo 18, fracción IV, de la LFPIORPI. Los datos personales '
+    + 'se tratan conforme a la Ley Federal de Protección de Datos Personales en Posesión de los Particulares y al aviso de privacidad de ' + entNom + '.';
+  return {
+    clave: 'cua',
+    encabezado: 'CUESTIONARIO AMPLIADO PLD',
+    titulo: 'CUESTIONARIO AMPLIADO DE IDENTIFICACIÓN DEL CLIENTE',
+    subtitulo: fccAcentos(FCC_TIPO_LARGO[c.tipo] || labelTipo(c.tipo)) + '  ·  Clientes con grado de riesgo medio o alto',
+    fundamento: fund,
+    nota: 'Los datos se tomaron del expediente del cliente. Cada dato está en un campo editable: revíselos, complete los que están en blanco y corrija lo necesario antes de firmar.',
+    bloques: [
+      { titulo: 'Sección I — Datos del cliente', items: [
+        { l: 'Número de cliente', v: nStr(c.num_cliente) }, { l: 'Nombre o razón social del cliente', v: nombreCliente(c) },
+        { l: 'RFC', v: c.rfc || '' },
+        { l: 'Grado de riesgo', op: ['Medio', 'Alto'], v: c.riesgo === 'Medio' || c.riesgo === 'Alto' ? c.riesgo : '' }
+      ] },
+      { titulo: 'Sección II — Cuestionario de identificación', items: [
+        { l: '1. Actividad preponderante (descripción)', v: q.actividad || '', full: true, lineas: 2 },
+        { l: '2. Antigüedad en la actividad (años)', v: q.antiguedad || '' },
+        { l: '3. Ingreso mensual aproximado (MXN)', v: q.ingreso ? fmtMXN(q.ingreso) : '' },
+        { l: '4. Origen de los recursos de la operación', v: q.origen || '', full: true, lineas: 2 },
+        { l: '5. Documento que soporta el origen de los recursos', v: q.soporte || '' },   // media columna: el formato cabe en una hoja
+        { l: '6. Destino del inmueble', op: dest, v: iDest >= 0 ? dest[iDest] : '', full: true },
+        { l: 'Si el destino es otro, especifíquelo', v: q.destino === 'OTRO' ? (q.destino_otro || '') : '' },
+        { l: '7. Propósito de la relación con ' + entNom, v: q.proposito || '', full: true, lineas: 2 }
+      ] },
+      { titulo: 'Declaración y firmas',
+        textos: [{ t: 'Declaro bajo protesta de decir verdad que la información de este cuestionario es verídica y que los recursos de la operación no provienen de actividades ilícitas.', size: 8, lh: 10.6 }],
+        lugarFecha: true,
+        firmas: [{ titulo: fir.titulo, nombre: fir.nombre, cargo: fccAcentos(fir.cargo) },
+                 { titulo: 'NOMBRE Y FIRMA DE QUIEN APLICA EL CUESTIONARIO', nombre: '', cargo: 'Funcionario de ' + entNom }] }
+    ],
+    pie: 'Documento confidencial',
+    meta: 'Cuestionario Ampliado PLD'
+  };
+}
+function generarCuestionarioAmpliado() {
+  var c = App.clienteActual;
+  var e = cuaEstado(c);
+  if (!e.ok) { toast(e.motivo, 'w'); return; }
+  toast('Generando el cuestionario...');
+  cargarPDFLib(function(){
+    if (!(window.PDFLib && window.PDFLib.PDFDocument)) return;
+    construirPDFFormato(c, specCuestionarioAmpliado(c)).then(function(bytes){
+      var nom = nombreCliente(c).replace(/[^a-zA-Z0-9_\-]/g, '_').substring(0, 40);
+      descargarPDFFormato(bytes, 'Cuestionario_Ampliado_PLD_' + nStr(c.num_cliente) + '_' + nom + '.pdf');
+      toast('Cuestionario descargado. Firmado, subelo en esta misma fila.', 's');
+    }).catch(function(err){
+      console.error('[CUA]', err);
+      toast('No se pudo generar el cuestionario: ' + (err && err.message || err), 'e');
+    });
+  });
+}
 
 function generarFormularioBC() {
   var c = App.clienteActual;
@@ -19843,8 +19930,9 @@ function capFormatosBlancoHtml() {
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
     + '<button class="btn btn-sm btn-p" onclick="descargarFormatoBlanco(\'fcc\')">&#8595; Formato de Conocimiento del Cliente</button>'
     + '<button class="btn btn-sm btn-p" onclick="descargarFormatoBlanco(\'fbc\')">&#8595; Formulario de Beneficiario Controlador y PEP</button>'
+    + '<button class="btn btn-sm btn-p" onclick="descargarFormatoBlanco(\'cua\')">&#8595; Cuestionario Ampliado PLD</button>'
     + '</div>'
-    + '<div style="font-size:11px;color:var(--tx3);margin-top:8px">El formulario de beneficiario controlador aplica a persona moral y fideicomiso, y a persona física cuando declara dueño beneficiario.</div>'
+    + '<div style="font-size:11px;color:var(--tx3);margin-top:8px">El formulario de beneficiario controlador aplica a persona moral y fideicomiso, y a persona física cuando declara dueño beneficiario. El cuestionario ampliado aplica a clientes con grado de riesgo medio o alto.</div>'
     + '</div></div>';
 }
 function descargarFormatoBlanco(cual) {
@@ -19856,9 +19944,9 @@ function descargarFormatoBlanco(cual) {
   cargarPDFLib(function(){
     if (!(window.PDFLib && window.PDFLib.PDFDocument)) return;
     var c = clienteEspecimen(tipo, arr, entId);
-    var spec = vaciarSpecFormato(cual === 'fbc' ? specFormularioBC(c) : specFormatoConocimiento(c));
+    var spec = vaciarSpecFormato(cual === 'cua' ? specCuestionarioAmpliado(c) : cual === 'fbc' ? specFormularioBC(c) : specFormatoConocimiento(c));
     construirPDFFormato(c, spec).then(function(bytes){
-      descargarPDFFormato(bytes, (cual === 'fbc' ? 'Formulario_Beneficiario_Controlador_PEP' : 'Formato_Conocimiento_Cliente')
+      descargarPDFFormato(bytes, ({ fbc: 'Formulario_Beneficiario_Controlador_PEP', cua: 'Cuestionario_Ampliado_PLD' }[cual] || 'Formato_Conocimiento_Cliente')
         + '_en_blanco_' + tipo + '_' + (arr ? 'FrXV' : 'FrV') + '.pdf');
       toast('Formato en blanco descargado', 's');
     }).catch(function(err){
