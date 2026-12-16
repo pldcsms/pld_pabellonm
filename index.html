@@ -13463,12 +13463,12 @@ function fbcSecciones(c) {
     { l: 'Nombre completo de la PEP participante de la entidad o de la PEP con quien se vincula', v: nomPep, full: true }
   ] });
 
-  // V. Multiples beneficiarios controladores
+  // Multiples beneficiarios controladores: va justo despues de los datos generales (seccion II); la numeracion la corre specFormularioBC
   var n = reales.length;
-  s.push({ titulo: 'Sección V — Declaración de múltiples beneficiarios controladores', ref: 'Art. 18, fracción III, de la LFPIORPI, cuando existan dos o más beneficiarios controladores', items: [
+  s.splice(1, 0, { titulo: 'Sección II — Declaración de múltiples beneficiarios controladores', ref: 'Art. 18, fracción III, de la LFPIORPI, cuando existan dos o más beneficiarios controladores', items: [
     { l: '¿Hay otros beneficiarios controladores?', op: ['Sí', 'No'], v: n ? (n > 1 ? 'Sí' : 'No') : '' },
     { l: 'Número total de beneficiarios controladores identificados', v: n ? String(n) : '' },
-    { nota: 'Cada beneficiario controlador se identifica en su propio bloque de ' + (esPF ? 'la sección II.' : 'las secciones II y III.') }
+    { nota: 'Cada beneficiario controlador se identifica en su propio bloque de ' + (esPF ? 'la sección III.' : 'las secciones III y IV.') }
   ] });
   return s;
 }
