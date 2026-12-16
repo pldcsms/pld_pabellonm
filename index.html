@@ -12961,8 +12961,7 @@ function fccFirmante(c) {
 }
 
 function fccFundamento(c, entNom) {
-  var fr = c.es_arrendamiento === 'SI' ? 'XV' : 'V';
-  return 'Este formato forma parte del expediente único de identificación del cliente y se integra en cumplimiento de los artículos 17, fracción ' + fr
+  return 'Este formato forma parte del expediente único de identificación del cliente y se integra en cumplimiento de los artículos 17, fracciones V y XV'
     + ', y 18, fracciones I, II y III, de la Ley Federal para la Prevención e Identificación de Operaciones con Recursos de Procedencia Ilícita (LFPIORPI), '
     + 'que obligan a quien realiza actividades vulnerables a identificar a sus clientes y verificar su identidad, a recabar información sobre su actividad u ocupación '
     + 'y a solicitarles información sobre si tienen conocimiento de la existencia del dueño beneficiario o beneficiario controlador; del artículo 12 del Reglamento de la LFPIORPI; '
@@ -13032,8 +13031,7 @@ function specFormatoConocimiento(c) {
     clave: 'fcc',
     encabezado: 'FORMATO DE CONOCIMIENTO DEL CLIENTE',
     titulo: 'FORMATO DE CONOCIMIENTO DEL CLIENTE',
-    subtitulo: fccAcentos(FCC_TIPO_LARGO[c.tipo] || labelTipo(c.tipo)) + '  ·  Anexo ' + (FCC_ANEXO[c.tipo] || '') + ' de las Reglas de Carácter General de la LFPIORPI'
-      + '  ·  ' + (c.es_arrendamiento === 'SI' ? 'Arrendamiento (art. 17, fr. XV)' : 'Compraventa de inmuebles (art. 17, fr. V)'),
+    subtitulo: fccAcentos(FCC_TIPO_LARGO[c.tipo] || labelTipo(c.tipo)) + '  ·  Anexo ' + (FCC_ANEXO[c.tipo] || '') + ' de las Reglas de Carácter General de la LFPIORPI',
     fundamento: fccFundamento(c, entNom),
     nota: 'Los datos se tomaron del expediente del cliente. Cada dato está en un campo editable: revíselos y corrija lo necesario antes de firmar.',
     bloques: fccSecciones(c).concat(fccDocumentosCotejados(c, entNom), fccManifestaciones(c, entNom), [{
@@ -13493,7 +13491,7 @@ function fbcSecciones(c) {
       { l: 'Colonia', v: p.colonia || '' }, { l: 'Ciudad o demarcación política', v: p.ciudad || '' },
       { l: 'Código postal', v: p.cp || '' }, { l: 'Entidad federativa o país', v: p.entidad || '' },
       { l: 'Correo electrónico', v: p.email || '' }, { l: 'Teléfono con clave de larga distancia y extensión, o móvil', v: p.telefono || '' },
-      { l: 'Documentos que identifican al beneficiario controlador (marque los que se entregan)', chk: FBC_DOCS });
+      { l: 'Documentos que identifican al beneficiario controlador (marque los que se entregan)', chk: esPF ? FBC_DOCS.slice(0, 4) : FBC_DOCS });   // persona fisica: sin la constancia (CFF) ni los poderes
   });
   s.push({ titulo: 'Sección II — Identificación del beneficiario controlador', ref: 'Arts. 3, fracción III, y 18, fracción III, de la LFPIORPI', items: ident });
 
@@ -13513,7 +13511,7 @@ function fbcSecciones(c) {
       { l: 'Nivel 2 — entidad o persona (nombre o razón social)', v: '' }, { l: 'Porcentaje de participación en el nivel 3', v: '' },
       { l: 'Nivel 3 — entidad o persona (nombre o razón social)', v: '' }, { l: 'Porcentaje de participación en el nivel 4', v: '' });
   });
-  s.push({ titulo: 'Sección III — Tipo de control', items: ctl });
+  if (!esPF) s.push({ titulo: 'Sección III — Tipo de control', items: ctl });   // solo persona moral y fideicomiso
 
   // IV. Personas politicamente expuestas. Persona fisica: los datos PEP del expediente son del cliente, no del beneficiario controlador; van en blanco
   var est = c.estatus_pep || 'NO APLICA';
@@ -13536,7 +13534,7 @@ function fbcSecciones(c) {
   s.push({ titulo: 'Sección V — Declaración de múltiples beneficiarios controladores', ref: 'Art. 18, fracción III, de la LFPIORPI, cuando existan dos o más beneficiarios controladores', items: [
     { l: '¿Hay otros beneficiarios controladores?', op: ['Sí', 'No'], v: n ? (n > 1 ? 'Sí' : 'No') : '' },
     { l: 'Número total de beneficiarios controladores identificados', v: n ? String(n) : '' },
-    { nota: 'Cada beneficiario controlador se identifica en su propio bloque de las secciones II y III.' }
+    { nota: 'Cada beneficiario controlador se identifica en su propio bloque de ' + (esPF ? 'la sección II.' : 'las secciones II y III.') }
   ] });
   return s;
 }
@@ -13544,10 +13542,9 @@ function fbcSecciones(c) {
 function specFormularioBC(c) {
   var ent = ENTIDADES.filter(function(x){ return x.id === c.entidad_id; })[0] || {};
   var entNom = ent.nombre || c.entidad_nombre || c.entidad_id || '';
-  var esArr = c.es_arrendamiento === 'SI';
   var fir = fccFirmante(c);
-  var fund = 'Este formulario forma parte del expediente único de identificación del cliente y se integra en cumplimiento de los artículos 3, fracción III, 17, fracción '
-    + (esArr ? 'XV' : 'V') + ', y 18, fracciones I, II y III, de la Ley Federal para la Prevención e Identificación de Operaciones con Recursos de Procedencia Ilícita (LFPIORPI), '
+  var fund = 'Este formulario forma parte del expediente único de identificación del cliente y se integra en cumplimiento de los artículos 3, fracción III, 17, fracciones V y XV'
+    + ', y 18, fracciones I, II y III, de la Ley Federal para la Prevención e Identificación de Operaciones con Recursos de Procedencia Ilícita (LFPIORPI), '
     + 'que obligan a quien realiza actividades vulnerables a identificar a sus clientes y a solicitarles información sobre si tienen conocimiento de la existencia del dueño beneficiario '
     + 'o beneficiario controlador y, en su caso, a recabar su identificación; y del artículo 12 de las Reglas de Carácter General a que se refiere la LFPIORPI y su Anexo '
     + (FCC_ANEXO[c.tipo] || '') + '. La información y documentación se custodian y conservan en términos del artículo 18, fracción IV, de la LFPIORPI. Los datos personales se tratan '
@@ -13564,13 +13561,17 @@ function specFormularioBC(c) {
     ] },
     { firmas: [{ titulo: 'FIRMA DEL OFICIAL DE CUMPLIMIENTO', nombre: '', cargo: 'Oficial de cumplimiento' }] }
   ]);
+  // Numeracion corrida de las secciones: persona fisica no lleva la de tipo de control.
+  var ROM = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'], nSec = 0;
+  bloques.forEach(function(b){
+    if (b.titulo) b.titulo = b.titulo.replace(/^Sección [IVX]+ —/, function(){ return 'Sección ' + ROM[nSec++] + ' —'; });
+  });
   return {
     clave: 'fbc',
     encabezado: 'FORMULARIO DE BENEFICIARIO CONTROLADOR Y PEP',
     titulo: 'FORMULARIO DE IDENTIFICACIÓN DEL BENEFICIARIO CONTROLADOR Y PERSONAS POLÍTICAMENTE EXPUESTAS',
     tamTitulo: 13,
-    subtitulo: fccAcentos(FCC_TIPO_LARGO[c.tipo] || labelTipo(c.tipo)) + '  ·  '
-      + (esArr ? 'Arrendamiento (art. 17, fr. XV)' : 'Compraventa de inmuebles (art. 17, fr. V)'),
+    subtitulo: fccAcentos(FCC_TIPO_LARGO[c.tipo] || labelTipo(c.tipo)),
     fundamento: fund,
     nota: 'Los datos se tomaron del expediente del cliente. Cada dato está en un campo editable: revíselos, complete los que están en blanco y corrija lo necesario antes de firmar.',
     bloques: bloques,
