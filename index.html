@@ -10960,6 +10960,7 @@ function htmlCargoPEP(d, tipo) {
           + '<select class="sel" name="pep_persona" id="pep-persona">' + opcionesPersonaPEP(d, d.pep_persona) + '</select>'
           + '<input type="hidden" name="pep_persona_parte" id="pep-persona-parte" value="' + capEsc(d.pep_persona_parte || '') + '"></div>'
           + htmlPepOtra(d))
+    + htmlPepVinculo(d)
     + fg('Cargo', null, true) + fi('pep_cargo', capEsc(d.pep_cargo || ''), 'Puesto o encargo publico')
     + fg('Dependencia o entidad donde esta adscrito', null, true) + fi('pep_dependencia', capEsc(d.pep_dependencia || ''), '')
     + fg('Fecha de inicio del cargo', null, true) + fi('pep_fecha_inicio', d.pep_fecha_inicio || '', 'DD-MM-AAAA')
@@ -11004,6 +11005,17 @@ function normalizarPepOtra(d) {
   }
   if (d.pep_otra !== 'SI') d.pep_otra_pais = '';
   delete d.pep_otra_nombre; delete d.pep_otra_papel;
+}
+
+// Estatus Familiar o Relacionado a PEP: el vinculo con la PEP y el nombre de la
+// PEP con quien se relaciona. Solo se ven (y se piden) con esos dos estatus
+// (actualizarCargoPep); con otro estatus se borran al guardar (submitCliente).
+var EST_PEP_VINCULO = ['Familiar', 'Relacionado a PEP'];
+function htmlPepVinculo(d) {
+  var ver = EST_PEP_VINCULO.indexOf(d.estatus_pep || '') >= 0;
+  var div = function(h){ return h.replace('<div class="fg', '<div style="' + (ver ? '' : 'display:none') + '" class="pep-fam fg'); };
+  return div(fg('Vinculo con la PEP', null, true)) + fi('pep_vinculo', capEsc(d.pep_vinculo || ''), 'p. ej. tio, hijo, socio, colaborador cercano')
+    + div(fg('Nombre completo de la PEP con quien se relaciona', null, true)) + fi('pep_nombre_vinculo', capEsc(d.pep_nombre_vinculo || ''), 'Nombre(s) y apellidos, sin abreviaturas');
 }
 // Personas del expediente que pueden ser el PEP de una persona moral o un
 // fideicomiso: las mismas que pasan por screening, sin el cliente ni el
@@ -11081,6 +11093,7 @@ function actualizarCargoPep() {
   var we = document.getElementById('pep-ext-wrap');
   if (we) we.style.display = (s.value && s.value !== 'NO APLICA') ? '' : 'none';
   var def = document.getElementById('pep-def'); if (def) def.textContent = DEF_ESTATUS_PEP[s.value] || '';
+  frm.querySelectorAll('.pep-fam').forEach(function(el){ el.style.display = EST_PEP_VINCULO.indexOf(s.value) >= 0 ? '' : 'none'; });
   var sp = document.getElementById('pep-persona'), hp = document.getElementById('pep-persona-parte');
   if (!sp) return;
   var tipo = App._tipoForm || '', d = { tipo: tipo };
@@ -11542,6 +11555,9 @@ function submitCliente(tipo, idEx) {
   datos.datos_faltantes = val.faltantes.slice();
   // Sin estatus PEP, "El PEP es extranjero" no aplica (el campo esta oculto).
   if (!datos.estatus_pep || datos.estatus_pep === 'NO APLICA') datos.pep_extranjero = 'NO';
+  // El vinculo con la PEP solo aplica a Familiar o Relacionado a PEP (campos ocultos con otro estatus).
+  var _fam = frm.querySelector('.pep-fam');
+  if (!_fam || _fam.style.display === 'none') { datos.pep_vinculo = ''; datos.pep_nombre_vinculo = ''; }
   if (avisoPEPExtranjeroMexicano(frm, datos)) return;
 
   // Campos que pone el sistema y que el formulario no trae: al editar se
@@ -12004,6 +12020,7 @@ function fichaCargoPEP(c) {
     + (esPF ? ''
         : fcHtml('Persona del expediente que es PEP', capEsc(c.pep_persona || '')) + fcHtml('Cargo dentro de la entidad', capEsc(c.pep_persona_parte || ''))
           + fcHtml('Pais de nacionalidad del PEP', capEsc((nac && nac.pais) || '')))
+    + fcHtml('Vinculo con la PEP', capEsc(c.pep_vinculo || '')) + fcHtml('Nombre completo de la PEP con quien se relaciona', capEsc(c.pep_nombre_vinculo || ''))
     + fcHtml('Cargo', capEsc(c.pep_cargo || '')) + fcHtml('Dependencia o entidad donde esta adscrito', capEsc(c.pep_dependencia || ''))
     + fcHtml('Fecha de inicio del cargo', capEsc(c.pep_fecha_inicio || '')) + fcHtml('Fecha de fin del cargo', capEsc(c.pep_fecha_fin || ''))
     + fcHtml(esPF ? 'Ingreso mensual declarado (MXN)' : 'Ingreso mensual declarado del PEP (MXN)', ing ? fmtMXN(ing) : '');
@@ -12864,7 +12881,7 @@ var FCC_ACENTOS = [
   [/\bregimen\b/g,'régimen'],[/\badscripcion\b/g,'adscripción'],[/\binstitucion\b/g,'institución'],[/\bdenominacion\b/g,'denominación'],
   [/\bCedula\b/g,'Cédula'],[/\bVerificacion\b/g,'Verificación'],[/\bfisica\b/g,'física'],
   [/\bMexico\b/g,'México'],[/\bmaximo\b/g,'máximo'],[/\bOperacion\b/g,'Operación'],
-  [/\bDenominacion\b/g,'Denominación'],[/\bextension\b/g,'extensión'],[/\besta adscrito\b/g,'está adscrito']
+  [/\bDenominacion\b/g,'Denominación'],[/\bextension\b/g,'extensión'],[/\besta adscrito\b/g,'está adscrito'],[/\bVinculo\b/g,'Vínculo']
 ];
 function fccAcentos(s) {
   var t = String(s || '');
@@ -13561,21 +13578,30 @@ function fbcSecciones(c) {
   });
   if (!esPF) s.push({ titulo: 'Sección III — Tipo de control', items: ctl });   // solo persona moral y fideicomiso
 
-  // IV. Personas politicamente expuestas. Persona fisica: los datos PEP del expediente son del cliente, no del beneficiario controlador; van en blanco
+  // IV. Personas politicamente expuestas, con los campos del alta y del formato de conocimiento.
+  // Persona fisica: los datos PEP del expediente son del cliente, no del beneficiario controlador; van en blanco.
+  // El estatus Vencido (dejo el cargo hace mas de un año) ya no es PEP: contesta No, y su cargo queda como antecedente.
   var est = c.estatus_pep || 'NO APLICA';
-  var esPep = ['Activo', 'Inactivo', 'Vencido'].indexOf(est) >= 0, esFam = est === 'Familiar' || est === 'Relacionado a PEP';
-  var cargo = (esPF || est === 'NO APLICA') ? '' : [c.pep_cargo, c.pep_dependencia].filter(Boolean).join(', ');
-  if (cargo && c.pep_fecha_inicio) cargo += ' (desde el ' + c.pep_fecha_inicio + (c.pep_fecha_fin ? ' hasta el ' + c.pep_fecha_fin : ', en funciones') + ')';
-  var nomPep = !esPep ? '' : esPF ? ''
-    : (c.pep_persona ? c.pep_persona + (c.pep_persona_parte ? ' (' + c.pep_persona_parte + ')' : '') : '');
-  s.push({ titulo: 'Sección IV — Personas políticamente expuestas (PEP)', ref: 'Art. 18, fracciones VIII y X, de la LFPIORPI', items: [
-    // Persona fisica: se pregunta por el beneficiario controlador (el expediente no lo registra). Persona moral y fideicomiso: por cualquier participante de la entidad, con el estatus PEP del expediente.
+  var esPep = ['Activo', 'Inactivo'].indexOf(est) >= 0, esFam = EST_PEP_VINCULO.indexOf(est) >= 0;
+  var sinDato = esPF || est === 'NO APLICA';
+  var dato = function(v){ return sinDato ? '' : (v || ''); };
+  var nacPep = sinDato ? null : nacionalidadDelPEP(c);
+  var pepIt = [
+    // Persona fisica: se pregunta por el beneficiario controlador. Persona moral y fideicomiso: por cualquier participante de la entidad, con el estatus PEP del expediente.
     { l: esPF ? '¿El beneficiario controlador es persona políticamente expuesta?' : '¿Algún accionista, representante o participante de la entidad, incluido el beneficiario controlador, es persona políticamente expuesta?', op: ['Sí', 'No'], v: esPF ? '' : esPep ? 'Sí' : 'No', full: true },
-    { l: 'Cargo público y entidad donde se desempeña', v: cargo },
-    { l: '¿Es familiar de una PEP o está relacionado con alguna?', op: ['Sí', 'No'], v: esPF ? '' : esFam ? 'Sí' : 'No' },
-    { l: 'Descripción del vínculo con la PEP (p. ej. tío, hijo, socio, colaborador)', v: '' },
-    { l: 'Nombre completo de la PEP participante de la entidad o de la PEP con quien se vincula', v: nomPep, full: true }
-  ] });
+    { l: 'Estatus PEP', v: esPF ? '' : est },
+    { l: 'El PEP es extranjero', op: ['Sí', 'No'], v: sinDato ? '' : c.pep_extranjero === 'SI' ? 'Sí' : c.pep_extranjero === 'NO' ? 'No' : '' }
+  ];
+  if (!esPF) pepIt.push(
+    { l: 'Persona del expediente que es PEP', v: dato(c.pep_persona) }, { l: 'Cargo dentro de la entidad', v: dato(c.pep_persona_parte) },
+    { l: 'País de nacionalidad del PEP', v: (nacPep && nacPep.pais) || '' });
+  pepIt.push(
+    { l: 'Cargo', v: dato(c.pep_cargo) }, { l: 'Dependencia o entidad donde está adscrito', v: dato(c.pep_dependencia) },
+    { l: 'Fecha de inicio del cargo', v: dato(c.pep_fecha_inicio) }, { l: 'Fecha de fin del cargo', v: dato(c.pep_fecha_fin) },
+    { l: '¿Es familiar de una PEP o está relacionado con alguna?', op: ['Sí', 'No'], v: esPF ? '' : esFam ? 'Sí' : 'No', full: true },
+    { l: 'Vínculo con la PEP (p. ej. tío, hijo, socio, colaborador)', v: dato(c.pep_vinculo) },
+    { l: 'Nombre completo de la PEP con quien se relaciona', v: dato(c.pep_nombre_vinculo) });
+  s.push({ titulo: 'Sección IV — Personas políticamente expuestas (PEP)', ref: 'Art. 18, fracciones VIII y X, de la LFPIORPI', items: pepIt });
 
   // Multiples beneficiarios controladores: va justo despues de los datos generales (seccion II); la numeracion la corre specFormularioBC
   var n = reales.length;
