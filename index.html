@@ -8032,6 +8032,11 @@ function paisesDePartes(d) {
     revisa(prl, 'pais de nacimiento', d.rl_pais_nac);
     revisa(prl, 'nacionalidad', d.rl_pais_nac2);
   }
+  if (d.rl2_pais_nac || d.rl2_pais_nac2) {
+    var prl2 = 'segundo apoderado legal' + (nom({ nombre: d.rl2_nombre, ap_pat: d.rl2_ap_pat, ap_mat: d.rl2_ap_mat }) ? ' ' + nom({ nombre: d.rl2_nombre, ap_pat: d.rl2_ap_pat, ap_mat: d.rl2_ap_mat }) : '');
+    revisa(prl2, 'pais de nacimiento', d.rl2_pais_nac);
+    revisa(prl2, 'nacionalidad', d.rl2_pais_nac2);
+  }
   if (d.df_pais_nac || d.df_pais_nac2) {
     var pdf = 'delegado fiduciario' + (nom({ nombre: d.df_nombre, ap_pat: d.df_ap_pat, ap_mat: d.df_ap_mat }) ? ' ' + nom({ nombre: d.df_nombre, ap_pat: d.df_ap_pat, ap_mat: d.df_ap_mat }) : '');
     revisa(pdf, 'pais de nacimiento', d.df_pais_nac);
@@ -10528,6 +10533,19 @@ function htmlFormPM_MEX(d) {
     +campoNumId('rl_', d.rl_num_id, d.rl_tipo_id || LISTAS.tiposId[0])
     +fg('Autoridad que la emite',null,true)+fs('rl_autoridad_id',opts(LISTAS.autoridades,d.rl_autoridad_id||''))
     +fg('Telefono del representante',null,false)+fi('rl_telefono',d.rl_telefono||'','10 digitos')
+    +secHdr('Segundo apoderado legal (solo si actua mas de uno)')
+    +fg('Apellido paterno',null,false)+fi('rl2_ap_pat',d.rl2_ap_pat||'','Sin abreviaturas')
+    +fg('Apellido materno',null,false)+fi('rl2_ap_mat',d.rl2_ap_mat||'','')
+    +fiFull('Nombre(s) del segundo apoderado','rl2_nombre',d.rl2_nombre||'','Sin abreviaturas',false)
+    +fg('Fecha de nacimiento',null,false)+fi('rl2_fecha_nac',d.rl2_fecha_nac||'','DD-MM-AAAA')
+    +fg('RFC del apoderado'+ETQ_RFC_O_CURP,null,false)+fi('rl2_rfc',d.rl2_rfc||'','XXXX000000XX0','mono')
+    +fg('CURP del apoderado'+ETQ_RFC_O_CURP,null,false)+fi('rl2_curp',d.rl2_curp||'','18 caracteres','mono')
+    +fg('Pais de nacimiento',null,false)+fs('rl2_pais_nac','<option value=""></option>'+optsPais(d.rl2_pais_nac||'-'))
+    +fg('Pais de nacionalidad',null,false)+fs('rl2_pais_nac2','<option value=""></option>'+optsPais(d.rl2_pais_nac2||'-'))
+    +fg('Nombre de la identificacion',null,false)+fsTipoId('rl2_tipo_id','<option value=""></option>'+opts(LISTAS.tiposId,d.rl2_tipo_id||''))
+    +campoNumId('rl2_', d.rl2_num_id, d.rl2_tipo_id || '').replace('<span class="req">*</span>', '').replace(' req-field', '')
+    +fg('Autoridad que la emite',null,false)+fs('rl2_autoridad_id','<option value=""></option>'+opts(LISTAS.autoridades,d.rl2_autoridad_id||''))
+    +fg('Telefono del apoderado',null,false)+fi('rl2_telefono',d.rl2_telefono||'','10 digitos')
     +'</div></div>'
     +'<div class="card">'
     +'<div class="card-h"><span class="card-t">Beneficiarios Controladores (Duenos Beneficiarios)</span>'
@@ -10979,6 +10997,7 @@ function nacionalidadDelPEP(d) {
   if (!d.pep_persona || !parte) return null;
   var quien = parte + ' ' + d.pep_persona;
   if (parte === 'Representante legal') return { quien: quien, pais: d.rl_pais_nac2 || '', campo: 'rl_pais_nac2' };
+  if (parte === 'Segundo apoderado legal') return { quien: quien, pais: d.rl2_pais_nac2 || '', campo: 'rl2_pais_nac2' };
   if (parte === 'Delegado fiduciario') return { quien: quien, pais: d.df_pais_nac2 || '', campo: 'df_pais_nac2' };
   if (parte === 'Dueño beneficiario') return { quien: quien, pais: d.db_pais_nac2 || '', campo: 'db_pais_nac2' };
   if (parte.indexOf('Beneficiario controlador') === 0) {
@@ -11899,7 +11918,7 @@ function renderFicha(c) {
     +'<div class="card" style="border-radius:0 0 var(--rl) var(--rl)">'
     +'<div id="fd-datos" class="card-b">'+fichaKpisHtml(c)+renderDatosGenerales(c)+'</div>'
     +'<div id="fd-dom" class="card-b" style="display:none">'+renderDomicilio(c,'')+'</div>'
-    +'<div id="fd-rl" class="card-b" style="display:none">'+renderRL(c)+'</div>'
+    +'<div id="fd-rl" class="card-b" style="display:none">'+renderRL(c)+renderRL2Ficha(c)+'</div>'
     +'<div id="fd-bcs" class="card-b" style="display:none">'+renderBCS(c.beneficiarios||[])+'</div>'
     +'<div id="fd-fid" class="card-b" style="display:none">'+renderFID(c)+'</div>'
     +'<div id="fd-df" class="card-b" style="display:none">'+renderDF(c)+'</div>'
@@ -11987,11 +12006,10 @@ function renderDatosGenerales(c) {
       +fichaCargoPEP(c));
   } else if (c.tipo==='PM_MEX') {
     campos = fgHtml(
-      fcHtml('Razon social',c.razon_social)+fcHtml('RFC',c.rfc)
+      fcHtml('Denominacion o razon social',c.razon_social)+fcHtml('RFC',c.rfc)
       +fcHtml('Fecha de constitucion',c.fecha_const)+fcHtml('Pais de nacionalidad',c.pais_nac)
-      +fcHtml('Giro mercantil',giroPMLabel(c.actividad_scian)||c.actividad)+fcHtml('Organizacion sin fines de lucro',c.es_osfl==='SI'?'SI':'NO')+fcHtml('Telefono',c.telefono)
-      +fcHtml('Correo electronico',c.email)+fcHtml('Nombre de la identificacion',c.tipo_id)
-      +fcHtml(lblNumId(c.tipo_id,true),c.num_id)+fcHtml('Autoridad',c.autoridad_id)
+      +fcHtml('Actividad, giro mercantil u objeto social',giroPMLabel(c.actividad_scian)||c.actividad)+fcHtml('Organizacion sin fines de lucro',c.es_osfl==='SI'?'SI':'NO')+fcHtml('Telefono (con clave de larga distancia y extension)',c.telefono)
+      +fcHtml('Correo electronico',c.email)
       +fcHtml('Estatus PEP',c.estatus_pep)
       +fichaCargoPEP(c));
   } else if (c.tipo==='PM_SIMP') {
@@ -12313,14 +12331,23 @@ function renderDomicilio(c, pref) {
     +fcHtml('Pais',c[pref+'pais_dom']));
 }
 
-function renderRL(c) {
+// pref: 'rl_' (representante legal) o 'rl2_' (segundo apoderado de la persona moral mexicana).
+function renderRL(c, pref) {
+  var p = function(k){ return c[(pref || 'rl_') + k]; };
   return fgHtml(
-    fcHtml('Nombre completo',[c.rl_nombre,c.rl_ap_pat,c.rl_ap_mat].filter(Boolean).join(' '))
-    +fcHtml('Fecha de nacimiento',c.rl_fecha_nac)+fcHtml('Pais de nacimiento',c.rl_pais_nac)
-    +fcHtml('Pais de nacionalidad',c.rl_pais_nac2)+fcHtml('RFC',c.rl_rfc)+fcHtml('CURP',c.rl_curp)
-    +fcHtml('Nombre de la identificacion',c.rl_tipo_id)+fcHtml(lblNumId(c.rl_tipo_id,true),c.rl_num_id)
-    +fcHtml('Autoridad que la emite',c.rl_autoridad_id)
-    +fcHtml('Telefono',c.rl_telefono));
+    fcHtml('Nombre completo',[p('nombre'),p('ap_pat'),p('ap_mat')].filter(Boolean).join(' '))
+    +fcHtml('Fecha de nacimiento',p('fecha_nac'))+fcHtml('Pais de nacimiento',p('pais_nac'))
+    +fcHtml('Pais de nacionalidad',p('pais_nac2'))+fcHtml('RFC',p('rfc'))+fcHtml('CURP',p('curp'))
+    +fcHtml('Nombre de la identificacion',p('tipo_id'))+fcHtml(lblNumId(p('tipo_id'),true),p('num_id'))
+    +fcHtml('Autoridad que la emite',p('autoridad_id'))
+    +fcHtml('Telefono',p('telefono')));
+}
+// Segundo apoderado legal (persona moral mexicana, Anexo 4 inciso a) ix): se
+// captura en el alta solo cuando actua mas de uno.
+function tieneRL2(c) { return !!(c && (c.rl2_nombre || c.rl2_ap_pat || c.rl2_ap_mat)); }
+function renderRL2Ficha(c) {
+  if (!c || c.tipo !== 'PM_MEX' || !tieneRL2(c)) return '';
+  return '<div class="sec-hdr" style="margin-top:12px">Segundo apoderado legal</div>' + renderRL(c, 'rl2_');
 }
 
 // Pestana Screening de la ficha: decisiones tomadas sobre coincidencias.
@@ -12789,7 +12816,8 @@ var FCC_ACENTOS = [
   [/\bparticipacion\b/g,'participación'],[/\bComo\b/g,'Cómo'],[/\bCondicion\b/g,'Condición'],[/\bJustificacion\b/g,'Justificación'],
   [/\bregimen\b/g,'régimen'],[/\badscripcion\b/g,'adscripción'],[/\binstitucion\b/g,'institución'],[/\bdenominacion\b/g,'denominación'],
   [/\bCedula\b/g,'Cédula'],[/\bVerificacion\b/g,'Verificación'],[/\bfisica\b/g,'física'],
-  [/\bMexico\b/g,'México'],[/\bmaximo\b/g,'máximo'],[/\bOperacion\b/g,'Operación']
+  [/\bMexico\b/g,'México'],[/\bmaximo\b/g,'máximo'],[/\bOperacion\b/g,'Operación'],
+  [/\bDenominacion\b/g,'Denominación'],[/\bextension\b/g,'extensión']
 ];
 function fccAcentos(s) {
   var t = String(s || '');
@@ -12847,7 +12875,11 @@ function fccSecciones(c) {
   } else {
     add('Domicilio', fccPares(renderDomicilio(c, '')));
   }
-  if (c.tipo === 'PM_MEX') add('Representante legal', fccPares(renderRL(c)));
+  if (c.tipo === 'PM_MEX') {
+    add('Representante legal', fccPares(renderRL(c)));
+    // Anexo 4 inciso a) ix): representante y apoderados. El segundo se imprime siempre; sin datos, vacio.
+    add('Segundo apoderado legal (si aplica)', fccPares(renderRL(tieneRL2(c) ? c : {}, 'rl2_')));
+  }
   if (c.tipo === 'PM_SIMP') add('Representante o funcionario', fccPares(renderRL(c)));
   if (c.tipo === 'FIDEICOMISO') add('Delegado fiduciario', fccPares(renderDF(c)));
   add('Persona políticamente expuesta. (Solo si aplica)', pep);
@@ -17869,6 +17901,7 @@ function _nombresAScreening(datos) {
 
   add('Cliente', nombreClienteDatos(datos));
   add('Representante legal', nom([datos.rl_nombre, datos.rl_ap_pat, datos.rl_ap_mat]));
+  add('Segundo apoderado legal', nom([datos.rl2_nombre, datos.rl2_ap_pat, datos.rl2_ap_mat]));
   add('Delegado fiduciario', nom([datos.df_nombre, datos.df_ap_pat, datos.df_ap_mat]));
   if (datos.tiene_dueno_ben === 'SI')
     add('Dueño beneficiario', nom([datos.db_nombre, datos.db_ap_pat, datos.db_ap_mat]));
@@ -20407,6 +20440,7 @@ function _generarXLSX() {
     clientes.forEach(function(c){
       var nom = c.Title||nombreCliente(c);
       if (c.rl_nombre||c.rl_ap_pat) filasRep.push([nStr(c.num_cliente),nom,'Representante legal',c.rl_ap_pat||'',c.rl_ap_mat||'',c.rl_nombre||'',c.rl_fecha_nac||'',c.rl_pais_nac||'',c.rl_pais_nac2||'',c.rl_rfc||'',c.rl_curp||'',c.rl_tipo_id||'',c.rl_num_id||'',c.rl_autoridad_id||'',c.rl_telefono||'']);
+      if (c.rl2_nombre||c.rl2_ap_pat) filasRep.push([nStr(c.num_cliente),nom,'Segundo apoderado legal',c.rl2_ap_pat||'',c.rl2_ap_mat||'',c.rl2_nombre||'',c.rl2_fecha_nac||'',c.rl2_pais_nac||'',c.rl2_pais_nac2||'',c.rl2_rfc||'',c.rl2_curp||'',c.rl2_tipo_id||'',c.rl2_num_id||'',c.rl2_autoridad_id||'',c.rl2_telefono||'']);
       if (c.df_nombre||c.df_ap_pat) filasRep.push([nStr(c.num_cliente),nom,'Delegado fiduciario',c.df_ap_pat||'',c.df_ap_mat||'',c.df_nombre||'',c.df_fecha_nac||'',c.df_pais_nac||'',c.df_pais_nac2||'',c.df_rfc||'',c.df_curp||'',c.df_tipo_id||'',c.df_num_id||'',c.df_autoridad_id||'',c.df_telefono||'']);
     });
 
