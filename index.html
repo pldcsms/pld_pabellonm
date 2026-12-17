@@ -13407,8 +13407,8 @@ function fbcPersonas(c) {
       pais_nac: c.db_pais_nac, pais_nac2: c.db_pais_nac2, tipo_id: c.db_tipo_id, num_id: c.db_num_id, autoridad_id: c.db_autoridad_id,
       actividad: actPFLabel(c.db_actividad) || c.db_actividad || '',
       domicilio: [[c.db_calle, c.db_num_ext].filter(Boolean).join(' '), c.db_num_int ? 'int. ' + c.db_num_int : ''].filter(Boolean).join(', '),
-      colonia: c.db_colonia, ciudad: c.db_ciudad || c.db_municipio, cp: c.db_cp,
-      entidad: [est, c.db_pais_dom].filter(Boolean).join(', '),
+      colonia: c.db_colonia, municipio: c.db_municipio, ciudad: c.db_ciudad, cp: c.db_cp,
+      entidad: est, pais: c.db_pais_dom,
       email: c.db_email, telefono: c.db_telefono, pct: '', control: c.db_como_controla
     }];
   }
@@ -13450,14 +13450,24 @@ function fbcSecciones(c) {
       { l: 'Nombre(s)', v: p.nombre || '' }, { l: 'Apellidos (paterno y materno)', v: [p.ap_pat, p.ap_mat].filter(Boolean).join(' ') },
       { l: 'RFC', v: p.rfc || '' }, { l: 'Fecha de nacimiento', v: p.fecha_nac || '' },
       { l: 'Nacionalidad', v: p.pais_nac2 || '' }, { l: 'País de nacimiento', v: p.pais_nac || '' },
-      { l: 'CURP', v: p.curp || '' }, { l: 'Actividad o profesión', v: p.actividad || '' },
-      { l: 'Número de identificación oficial', v: p.num_id || '' },
-      { l: 'Tipo de identificación y autoridad que la emite', v: [p.tipo_id, p.autoridad_id].filter(Boolean).join(' / ') },
+      { l: 'CURP', v: p.curp || '' });
+    // Persona moral y fideicomiso: el art. 12, fr. VII, segundo parrafo, de las Reglas solo pide
+    // nombre, fecha de nacimiento, nacionalidad, CURP y RFC del beneficiario controlador. Se deja
+    // la identificacion porque el alta la captura; actividad, domicilio y contacto solo en persona fisica.
+    if (esPF) ident.push({ l: 'Actividad o profesión', v: p.actividad || '' });
+    ident.push({ l: 'Número de identificación oficial', v: p.num_id || '' },
+      { l: 'Tipo de identificación y autoridad que la emite', v: [p.tipo_id, p.autoridad_id].filter(Boolean).join(' / ') });
+    // Persona fisica: domicilio con los elementos del Anexo 3, inciso a) vi), cada uno por separado.
+    if (esPF) ident.push(
       { l: 'Vigencia de la identificación', v: '' }, { l: 'Domicilio particular (calle, núm. exterior e interior)', v: p.domicilio || '' },
-      { l: 'Colonia', v: p.colonia || '' }, { l: 'Ciudad o demarcación política', v: p.ciudad || '' },
-      { l: 'Código postal', v: p.cp || '' }, { l: 'Entidad federativa o país', v: p.entidad || '' },
-      { l: 'Correo electrónico', v: p.email || '' }, { l: 'Teléfono con clave de larga distancia y extensión, o móvil', v: p.telefono || '' },
-      { l: 'Documentos que identifican al beneficiario controlador (marque los que se entregan)', chk: esPF ? FBC_DOCS.slice(0, 4) : FBC_DOCS });   // persona fisica: sin la constancia (CFF) ni los poderes
+      { l: 'Colonia', v: p.colonia || '' }, { l: 'Demarcación territorial o municipio', v: p.municipio || '' },
+      { l: 'Ciudad o población', v: p.ciudad || '' }, { l: 'Código postal', v: p.cp || '' },
+      { l: 'Entidad federativa', v: p.entidad || '' }, { l: 'País', v: p.pais || '' },
+      { l: 'Correo electrónico', v: p.email || '' }, { l: 'Teléfono con clave de larga distancia y extensión, o móvil', v: p.telefono || '' });
+    // Persona fisica: sin la constancia (CFF) ni los poderes. Persona moral y fideicomiso: la copia de
+    // la identificacion del beneficiario controlador no la exigen las Reglas, solo sus datos.
+    ident.push({ l: 'Documentos que identifican al beneficiario controlador (marque los que se entregan)',
+      chk: esPF ? FBC_DOCS.slice(0, 4) : [FBC_DOCS[0].replace(' (obligatorio)', '')].concat(FBC_DOCS.slice(1)) });
   });
   s.push({ titulo: 'Sección II — Identificación del beneficiario controlador', ref: 'Arts. 3, fracción III, y 18, fracción III, de la LFPIORPI', items: ident });
 
