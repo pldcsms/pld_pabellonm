@@ -5291,7 +5291,7 @@ function pgConfigEBRReglas() {
     + '<div class="fg"><label class="lbl">Uso de efectivo</label><select class="sel" id="sim-ef"><option value="0">Nunca o sin efectivo</option><option value="1">Ocasional, o menos de la mitad del limite</option><option value="2">Habitual, o la mitad del limite o mas</option><option value="3">Compraventa: por encima del limite legal</option></select></div>'
     + '<div class="fg"><label class="lbl">Origen de los recursos</label><select class="sel" id="sim-origen">' + PTX_ORIGEN.map(function(o){ return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></div>'
     + '<div class="fg"><label class="lbl">Moneda</label><select class="sel" id="sim-moneda">' + PTX_MONEDA.map(function(o){ return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></div>'
-    + '<div class="fg"><label class="lbl">Volumen</label><select class="sel" id="sim-vol"><option value="0">Una operacion o una sola exhibicion</option><option value="1">De 2 a 5, o varias por periodo</option><option value="2">Mas de 5</option></select></div>'
+    + '<div class="fg"><label class="lbl">Volumen</label><select class="sel" id="sim-vol"><option value="0">De 0 a 5, o una por periodo</option><option value="1">De 6 a 10, o varias por periodo</option><option value="2">Mas de 10</option></select></div>'
     + '<div class="fg"><label class="lbl">Frecuencia, arrendamiento</label><select class="sel" id="sim-frec">' + PTX_FREC.map(function(o){ return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></div>'
     + '<div class="fg"><label class="lbl">Contrapartes</label><select class="sel" id="sim-contra">' + PTX_CONTRAPARTES.map(function(o){ return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></div>'
     + '<div class="fg"><label class="lbl">Monto maximo mensual (MXN)</label><input class="inp mono" id="sim-mes" type="number" min="0" step="1000" value="0" style="width:140px"></div>'
@@ -5463,6 +5463,12 @@ function pgConfigEBRPuntos() {
   var modeloGuardado = 0;
   try { modeloGuardado = Number(JSON.parse(localStorage.getItem(CLAVE_APP+'ebr_config') || '{}').modelo) || 0; } catch (e) {}
   var avisoV2 = !migracionV2Pendiente() ? ''
+    : modeloGuardado === 5
+    ? '<div class="card" style="border-left:4px solid var(--am)"><div class="card-b">'
+      + '<div style="font-weight:600;margin-bottom:6px">Configuracion actualizada al modelo vigente</div>'
+      + '<div style="font-size:13px;color:var(--tx2);line-height:1.6">El numero de operaciones de compraventa ahora tiene las opciones de 0 a 5, de 6 a 10 y mas de 10; cada opcion conserva sus puntos. '
+      + 'El cambio esta solo en pantalla: pulsa <strong>Guardar cambios</strong> para conservarlo.</div>'
+      + '</div></div>'
     : modeloGuardado === 4
     ? '<div class="card" style="border-left:4px solid var(--am)"><div class="card-b">'
       + '<div style="font-weight:600;margin-bottom:6px">Configuracion actualizada al modelo vigente</div>'
@@ -5563,7 +5569,7 @@ function pgConfigEBRPuntos() {
     +'<div class="fg"><label class="lbl">Uso de efectivo</label><select class="sel" id="sim-ef"><option value="0">Nunca o sin efectivo</option><option value="1">Ocasional o menos de la mitad del limite</option><option value="2">Habitual o la mitad del limite o mas</option></select></div>'
     +'<div class="fg"><label class="lbl">Origen de los recursos</label><select class="sel" id="sim-origen">'+PTX_ORIGEN.map(function(o){return '<option value="'+o[0]+'">'+o[1]+'</option>';}).join('')+'</select></div>'
     +'<div class="fg"><label class="lbl">Moneda</label><select class="sel" id="sim-moneda">'+PTX_MONEDA.map(function(o){return '<option value="'+o[0]+'">'+o[1]+'</option>';}).join('')+'</select></div>'
-    +'<div class="fg"><label class="lbl">Volumen</label><select class="sel" id="sim-vol"><option value="0">Una operacion o una sola exhibicion</option><option value="1">De 2 a 5, o varias por periodo</option><option value="2">Mas de 5</option></select></div>'
+    +'<div class="fg"><label class="lbl">Volumen</label><select class="sel" id="sim-vol"><option value="0">De 0 a 5, o una por periodo</option><option value="1">De 6 a 10, o varias por periodo</option><option value="2">Mas de 10</option></select></div>'
     +'<div class="fg"><label class="lbl">Frecuencia, arrendamiento</label><select class="sel" id="sim-frec">'+PTX_FREC.map(function(o){return '<option value="'+o[0]+'">'+o[1]+'</option>';}).join('')+'</select></div>'
     +'<div class="fg"><label class="lbl">Contrapartes</label><select class="sel" id="sim-contra">'+PTX_CONTRAPARTES.map(function(o){return '<option value="'+o[0]+'">'+o[1]+'</option>';}).join('')+'</select></div>'
     +'</div>'
@@ -5693,7 +5699,7 @@ function ebrSimMock() {
     mock.ptx_cv_efectivo_mxn = [0, limite * 0.25, limite * 0.75, limite * 1.2][ef];
     mock.ptx_cv_origen = v('sim-origen');
     mock.ptx_cv_moneda = v('sim-moneda');
-    mock.ptx_cv_numops = ['1', '2_5', '5_MAS'][vol];
+    mock.ptx_cv_numops = ['0_5', '6_10', '10_MAS'][vol];
     mock.ptx_cv_contrapartes = v('sim-contra');
   }
   mock.pep_extranjero = v('sim-pepext') === 'SI' ? 'SI' : 'NO';
@@ -7312,8 +7318,8 @@ function aplicarObservadoReval(c, ob) {
 
     // El volumen declarado es el de toda la compra, que puede pasar de la
     // ventana: se toma el mayor de los dos para no bajar el riesgo por eso.
-    var ORD_VOL = ['1', '2_5', '5_MAS'];
-    var volcv = ob.n > 5 ? '5_MAS' : ob.n >= 2 ? '2_5' : '1';
+    var ORD_VOL = ['0_5', '6_10', '10_MAS'];
+    var volcv = ob.n > 10 ? '10_MAS' : ob.n >= 6 ? '6_10' : '0_5';
     if (c.ptx_cv_numops && mas(ORD_VOL, volcv, c.ptx_cv_numops))
       desv.push(ob.n + ' operaciones; declaro ' + ptxEtiqueta(PTX_CV_NUMOPS, c.ptx_cv_numops).toLowerCase());
     d.ptx_cv_numops = (c.ptx_cv_numops && mas(ORD_VOL, c.ptx_cv_numops, volcv)) ? c.ptx_cv_numops : volcv;
@@ -8285,7 +8291,7 @@ var REGLAS_EBR = [
   { id: 't_terc', g: 'tx', ops: R_AMB, tipos: R_C4, def: 'Medio', t: { cv: 'Precio pagado desde cuentas de terceros', arr: 'Renta pagada por un tercero' }, c: function(p){ return p.terceros; } },
   { id: 't_inst', g: 'tx', ops: R_AMB, tipos: R_C4, def: 'Medio', d: 'inst', t: 'Pago con activos virtuales, metales preciosos o cheques de viajero', n: 'Lo declarado en el perfil o, al revalorar, lo operado', c: function(p){ return p.instAlto; } },
   { id: 't_interm', g: 'tx', ops: R_AMB, tipos: R_C4, def: 'Agravante', t: 'Opera a traves de un intermediario', n: 'Comisionista, broker o apoderado que actua entre el cliente y la empresa', c: function(p){ return p.intermediario; } },
-  { id: 't_vol', g: 'tx', ops: R_AMB, tipos: R_C4, def: 'Agravante', t: { cv: 'Más de 5 operaciones', arr: 'Más de una operación por periodo, o pagos de varios contratos' }, c: function(p){ return p.volumen; } },
+  { id: 't_vol', g: 'tx', ops: R_AMB, tipos: R_C4, def: 'Agravante', t: { cv: 'Más de 10 operaciones', arr: 'Más de una operación por periodo, o pagos de varios contratos' }, c: function(p){ return p.volumen; } },
   { id: 'arr_anual', g: 'tx', ops: ['arr'], tipos: R_C4, def: 'Agravante', t: 'Pago anual por adelantado', c: function(p){ return p.anual; } },
 
   { id: 'c_ef_terc', g: 'ct', ops: R_AMB, tipos: R_C4, def: 'Alto', t: 'Cualquier uso de efectivo con pagos de terceros', c: function(p){ return p.ef !== 'nunca' && p.terceros; } },
@@ -8523,7 +8529,7 @@ function perfilRiesgo(d) {
     p.origen = d.ptx_cv_origen || '';
     p.moneda = d.ptx_cv_moneda || 'MXN';
     p.terceros = d.ptx_cv_contrapartes === 'TERCEROS';
-    p.volumen = d.ptx_cv_numops === '5_MAS';
+    p.volumen = d.ptx_cv_numops === '10_MAS';
     p.anual = false;
   }
   var rv = d._reval || {};
@@ -9296,7 +9302,7 @@ function perfilOperado(c, ob, desde, hasta) {
     p.campos.renta_moneda = ob.moneda;
   } else {
     p.campos.ptx_cv_efectivo_mxn = r2(ob.efectivoMXN);
-    p.campos.ptx_cv_numops = ob.n > 5 ? '5_MAS' : ob.n >= 2 ? '2_5' : '1';
+    p.campos.ptx_cv_numops = ob.n > 10 ? '10_MAS' : ob.n >= 6 ? '6_10' : '0_5';
     p.campos.ptx_cv_moneda = ob.moneda;
     if (ob.pagoConDato) p.campos.ptx_cv_contrapartes = ob.terceros ? 'TERCEROS' : (ob.pagoConDato === ob.n ? 'PROPIAS' : c.ptx_cv_contrapartes);
   }
@@ -9739,7 +9745,7 @@ var PTX_FREC       = [['MENSUAL','Mensual'],['TRIMESTRAL','Trimestral'],['SEMEST
 var PTX_EFECTIVO   = [['NUNCA','Nunca'],['OCASIONAL','Ocasional'],['HABITUAL','Habitual']];
 var PTX_ORIGEN     = [['ACTIVIDAD','Ingresos por actividad'],['AHORRO','Ahorro'],['VENTA_BIENES','Venta de bienes'],['HERENCIA','Herencia o donacion'],['PRESTAMO','Prestamo'],['OTRO','Otro']];
 var PTX_CV_PAGO    = [['CONTADO_PROPIOS','Contado con recursos propios'],['CONTADO_PARCIAL','Contado en parcialidades'],['CREDITO_BANCO','Credito bancario'],['CREDITO_OTRO','Credito de otra entidad u organismo de vivienda'],['MIXTO','Mixto']];
-var PTX_CV_NUMOPS  = [['1','Una operacion'],['2_5','Entre 2 y 5 operaciones'],['5_MAS','Mas de 5 operaciones']];
+var PTX_CV_NUMOPS  = [['0_5','De 0 a 5 operaciones'],['6_10','De 6 a 10 operaciones'],['10_MAS','Más de 10 operaciones']];   // 17 dic 2026, opciones del usuario
 var PTX_CONTRAPARTES = [['PROPIAS','Solo cuentas propias'],['TERCEROS','Cuentas de terceros']];
 var PTX_MONEDA     = [['MXN','MXN - Pesos'],['USD','USD - Dolares'],['OTRA','Otra divisa']];
 // Razon por la que el cliente celebra actos u operaciones en Mexico. Se pide a
@@ -15016,7 +15022,7 @@ var CFG_EBR = {
     origen:       { ACTIVIDAD: 0, AHORRO: 5, VENTA_BIENES: 10, HERENCIA: 15, PRESTAMO: 15, OTRO: 25 },
     moneda:       { MXN: 0, USD: 8, OTRA: 15 },
     volumen_arr:  { UNA: 0, VARIAS: 15 },
-    volumen_cv:   { '1': 0, '2_5': 8, '5_MAS': 15 },
+    volumen_cv:   { '0_5': 0, '6_10': 8, '10_MAS': 15 },
     frecuencia:   { MENSUAL: 0, TRIMESTRAL: 3, SEMESTRAL: 3, ANUAL: 5 },   // solo arrendamiento
     contrapartes: { PROPIAS: 0, TERCEROS: 5 }   // en arrendamiento sale del tipo de pago
   },
@@ -15288,7 +15294,24 @@ function migrarModeloV2(cargado) {
 // fideicomiso, que salen de la matriz de persona moral. Una configuracion
 // guardada con el modelo 2 no las trae: se agregan las del codigo y se quitan
 // de la persona moral los tipos que ya no le corresponden.
-var MODELO_EBR = 5;
+var MODELO_EBR = 6;
+// Modelo 6 (17 dic 2026): el numero de operaciones de compraventa pasa de
+// 1 / 2 a 5 / mas de 5 a 0 a 5 / 6 a 10 / mas de 10 (opciones del usuario).
+// Los pesos guardados conservan sus puntos y solo cambian de clave.
+function migrarModeloV6(cargado) {
+  if (!cargado || Number(cargado.modelo) >= 6) return null;
+  var t = (CFG_EBR.transaccional || {}).volumen_cv;
+  var ren = { '1': '0_5', '2_5': '6_10', '5_MAS': '10_MAS' };
+  if (t) Object.keys(ren).forEach(function(k){
+    if (!t.hasOwnProperty(k)) return;
+    if (!t.hasOwnProperty(ren[k])) t[ren[k]] = t[k];
+    delete t[k];
+  });
+  CFG_EBR.modelo = 6;
+  MIGRACION_V2 = true;
+  console.info('[EBR] configuracion pasada al modelo 6: numero de operaciones de compraventa 0 a 5 / 6 a 10 / mas de 10');
+  return true;
+}
 // Modelo 5 (3 dic 2026): en el fideicomiso la antiguedad suma con menos de
 // 1 año (antes 3), igual que la regla del fideicomiso de reciente constitucion.
 // Los puntos (25) no cambian.
@@ -15389,6 +15412,7 @@ function migracionEBRPendiente() {
   migrarModeloV3(obj);
   migrarModeloV4(obj);
   migrarModeloV5(obj);
+  migrarModeloV6(obj);
 })();
 
 // ── PERFIL TRANSACCIONAL ──────────────────────────────────────
@@ -15973,6 +15997,7 @@ function cargarConfigUMA() {
         migrarModeloV3(ebr);
         migrarModeloV4(ebr);
         migrarModeloV5(ebr);
+        migrarModeloV6(ebr);
       } catch(e) { console.warn('EBR config parse error', e); }
     }
     if (cfg.gafi_listas) {
