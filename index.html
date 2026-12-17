@@ -8048,6 +8048,8 @@ function paisesDePartes(d) {
     revisa(pdf, 'pais de nacimiento', d.df_pais_nac);
     revisa(pdf, 'nacionalidad', d.df_pais_nac2);
   }
+  // PEP capturado como "otra persona del cliente" (no en persona moral simplificada).
+  if (d.pep_otra === 'SI' && d.tipo !== 'PM_SIMP') revisa(String(d.pep_persona_parte || 'otra persona').toLowerCase() + ' ' + (d.pep_persona || '') + ' (PEP)', 'nacionalidad', d.pep_otra_pais);
   if (d.tipo === 'FIDEICOMISO') {
     partesFid(d, 'fte').forEach(function(p, i){
       revisa('fideicomitente #' + (i + 1) + (p.nombre ? ' ' + p.nombre : ''), 'pais de nacionalidad o constitucion', p.pais);
@@ -10558,13 +10560,13 @@ function htmlFormPM_MEX(d) {
     +'<button type="button" class="btn btn-sm btn-p" onclick="addBC()">+ Agregar</button></div>'
     +'<div class="card-b" id="bcs-cont">'+(d.beneficiarios&&d.beneficiarios.length?d.beneficiarios.map(function(bc,i){return htmlBC(bc,i);}).join(''):'<p style="font-size:12px;color:var(--tx3)">Sin beneficiarios controladores. Agregar con el boton "+" segun Art. 12 Fr. VII RCG.</p>')
     +'</div></div>'
+    +htmlCargoPEP(d,'PM_MEX')
     +'<div class="card"><div class="card-h"><span class="card-t">Declaracion de Dueno Beneficiario</span></div>'
     +htmlDuenoBen(d)
     +'</div>'
     +'<div class="card"><div class="card-h"><span class="card-t">Observaciones</span></div>'
     +'<div class="fgrid">'+ftxt('Observaciones generales','observaciones',d.observaciones||'')+'</div></div>'
     +htmlPerfilTx(d)
-    +htmlCargoPEP(d,'PM_MEX')
     +btnGuardar(d.id,'PM_MEX')+'</form>';
 }
 
@@ -10613,8 +10615,8 @@ function htmlFormPM_SIMP(d) {
     +'<div class="card"><div class="card-h"><span class="card-t">Fundamento del regimen simplificado</span></div>'
     +'<div class="fgrid">'+ftxt('Justificacion de aplicacion del Anexo 7 (por que califica para regimen simplificado)','justificacion_simp',d.justificacion_simp||'')
     +ftxt('Observaciones generales','observaciones',d.observaciones||'')+'</div></div>'
-    +htmlPerfilTx(d)
     +htmlCargoPEP(d,'PM_SIMP')
+    +htmlPerfilTx(d)
     +btnGuardar(d.id,'PM_SIMP')+'</form>';
 }
 
@@ -10683,10 +10685,10 @@ function htmlFormFIDEICOMISO(d) {
         ? d.beneficiarios.map(function(bc,i){ return htmlBC(bc,i,true); }).join('')
         : '<p style="font-size:12px;color:var(--tx3)">Sin beneficiarios controladores. Agregar con el boton "+".</p>')+'</div>'
     +'</div>'
+    +htmlCargoPEP(d,'FIDEICOMISO')
     +'<div class="card"><div class="card-h"><span class="card-t">Observaciones</span></div>'
     +'<div class="fgrid">'+ftxt('Observaciones generales','observaciones',d.observaciones||'')+'</div></div>'
     +htmlPerfilTx(d)
-    +htmlCargoPEP(d,'FIDEICOMISO')
     +btnGuardar(d.id,'FIDEICOMISO')+'</form>';
 }
 
@@ -10957,7 +10959,7 @@ function htmlCargoPEP(d, tipo) {
         : fg('Persona del expediente que es PEP', null, true)
           + '<select class="sel" name="pep_persona" id="pep-persona">' + opcionesPersonaPEP(d, d.pep_persona) + '</select>'
           + '<input type="hidden" name="pep_persona_parte" id="pep-persona-parte" value="' + capEsc(d.pep_persona_parte || '') + '"></div>'
-          + '<div class="fg"></div>')
+          + htmlPepOtra(d))
     + fg('Cargo', null, true) + fi('pep_cargo', capEsc(d.pep_cargo || ''), 'Puesto o encargo publico')
     + fg('Dependencia o entidad donde esta adscrito', null, true) + fi('pep_dependencia', capEsc(d.pep_dependencia || ''), '')
     + fg('Fecha de inicio del cargo', null, true) + fi('pep_fecha_inicio', d.pep_fecha_inicio || '', 'DD-MM-AAAA')
@@ -10968,23 +10970,56 @@ function htmlCargoPEP(d, tipo) {
     + (esPF
         ? 'Si el cliente es familiar o relacionado, el cargo, la dependencia y las fechas son los del PEP, y el ingreso es el del cliente. '
           + 'Si el PEP es nacional, el ingreso se compara con lo que opera en cada mes.'
-        : 'La lista toma a las personas capturadas en este expediente; si falta alguna, capturala primero en su seccion.')
+        : 'La lista toma a las personas capturadas en este expediente. Si el PEP no esta en ninguna seccion (por ejemplo, un accionista minoritario o un consejero), elige "Otra persona del cliente" y captura sus datos.')
     + '</div>'
     + '</div></div>';
+}
+// Persona moral y fideicomiso: el PEP puede ser alguien del cliente que no esta
+// capturado en otra seccion (accionista minoritario, consejero, director). Se
+// elige "Otra persona del cliente" en la lista y aqui se capturan su nombre, su
+// papel y su nacionalidad. Al guardar (normalizarPepOtra) pasan a pep_persona y
+// pep_persona_parte, con pep_otra = 'SI', y la persona entra al screening.
+var PEP_OTRA = '__OTRA__';
+var PAPELES_PEP_OTRA = ['Accionista o socio', 'Consejero o administrador', 'Director o funcionario', 'Miembro del comite tecnico', 'Otro'];
+function htmlPepOtra(d) {
+  var otra = d.pep_otra === 'SI';
+  var div = function(h){ return h.replace('<div class="fg', '<div style="' + (otra ? '' : 'display:none') + '" class="pep-otra fg'); };
+  return '<div class="fg"></div>'
+    + div(fg('Nombre completo de la persona', null, true)) + fi('pep_otra_nombre', capEsc(otra ? d.pep_persona || '' : ''), 'Nombre(s) y apellidos, sin abreviaturas')
+    + div(fg('Papel en el cliente', null, true)) + fs('pep_otra_papel', '<option value=""></option>' + opts(PAPELES_PEP_OTRA, otra ? d.pep_persona_parte || '' : ''))
+    + div(fg('Pais de nacionalidad', null, true)) + fs('pep_otra_pais', '<option value=""></option>' + optsPais(otra ? d.pep_otra_pais || '-' : '-'))
+    + div('<div class="fg">') + '</div>';
+}
+// Al guardar: "Otra persona" se convierte en pep_persona / pep_persona_parte.
+// Con la tarjeta oculta (estatus PEP NO APLICA) no queda ninguna persona otra.
+function normalizarPepOtra(d) {
+  if (!('pep_persona' in d)) return;
+  var w = document.getElementById('pep-cargo-wrap');
+  var hayPep = w ? w.style.display !== 'none' : true;
+  var otra = d.pep_persona === PEP_OTRA;
+  d.pep_otra = (otra && hayPep) ? 'SI' : '';
+  if (otra) {
+    d.pep_persona = hayPep ? (d.pep_otra_nombre || '') : '';
+    d.pep_persona_parte = hayPep ? (d.pep_otra_papel || '') : '';
+  }
+  if (d.pep_otra !== 'SI') d.pep_otra_pais = '';
+  delete d.pep_otra_nombre; delete d.pep_otra_papel;
 }
 // Personas del expediente que pueden ser el PEP de una persona moral o un
 // fideicomiso: las mismas que pasan por screening, sin el cliente ni el
 // fiduciario. La elegida se conserva aunque ya no aparezca.
 function opcionesPersonaPEP(d, actual) {
-  var lista = _nombresAScreening(d).filter(function(p){ return p.parte !== 'Cliente' && p.parte !== 'Fiduciario'; });
-  var h = '<option value="">' + (lista.length ? '-- Seleccionar --' : '-- Captura primero a las personas del expediente --') + '</option>';
+  if (d.pep_otra === 'SI' && actual && actual === d.pep_persona) actual = PEP_OTRA;
+  var lista = _nombresAScreening(d).filter(function(p){ return p.parte !== 'Cliente' && p.parte !== 'Fiduciario' && !p.pepOtra; });
+  var h = '<option value="">-- Seleccionar --</option>';
   var hay = false;
   lista.forEach(function(p){
     var sel = actual && p.nombre === actual;
     if (sel) hay = true;
     h += '<option value="' + capEsc(p.nombre) + '" data-parte="' + capEsc(p.parte) + '"' + (sel ? ' selected' : '') + '>' + capEsc(p.parte + ': ' + p.nombre) + '</option>';
   });
-  if (actual && !hay) h += '<option value="' + capEsc(actual) + '" data-parte="' + capEsc(d.pep_persona_parte || '') + '" selected>' + capEsc(actual) + ' (ya no esta en el expediente)</option>';
+  h += '<option value="' + PEP_OTRA + '" data-parte=""' + (actual === PEP_OTRA ? ' selected' : '') + '>Otra persona del cliente (no capturada arriba)</option>';
+  if (actual && actual !== PEP_OTRA && !hay) h += '<option value="' + capEsc(actual) + '" data-parte="' + capEsc(d.pep_persona_parte || '') + '" selected>' + capEsc(actual) + ' (ya no esta en el expediente)</option>';
   return h;
 }
 // Nacionalidad de la persona que es PEP en el expediente: el propio cliente
@@ -11002,6 +11037,7 @@ function nacionalidadDelPEP(d) {
   var parte = String(d.pep_persona_parte || ''), n = parseInt((parte.match(/#(\d+)/) || [])[1], 10) || 1;
   if (!d.pep_persona || !parte) return null;
   var quien = parte + ' ' + d.pep_persona;
+  if (d.pep_otra === 'SI') return { quien: quien, pais: d.pep_otra_pais || '', campo: 'pep_otra_pais' };
   if (parte === 'Representante legal') return { quien: quien, pais: d.rl_pais_nac2 || '', campo: 'rl_pais_nac2' };
   if (parte === 'Segundo apoderado legal') return { quien: quien, pais: d.rl2_pais_nac2 || '', campo: 'rl2_pais_nac2' };
   if (parte === 'Delegado fiduciario') return { quien: quien, pais: d.df_pais_nac2 || '', campo: 'df_pais_nac2' };
@@ -11056,6 +11092,7 @@ function actualizarCargoPep() {
   sp.innerHTML = opcionesPersonaPEP(d, sp.value);
   var o = sp.options[sp.selectedIndex];
   if (hp) hp.value = (o && o.value) ? (o.getAttribute('data-parte') || '') : '';
+  frm.querySelectorAll('.pep-otra').forEach(function(el){ el.style.display = sp.value === PEP_OTRA ? '' : 'none'; });
 }
 
 function btnGuardar(idEx, tipo) {
@@ -11483,6 +11520,7 @@ function submitCliente(tipo, idEx) {
     if (esCorreo(el.name)) return;
     if (typeof datos[el.name] === 'string') datos[el.name] = datos[el.name].toUpperCase();
   });
+  normalizarPepOtra(datos);   // "Otra persona del cliente" pasa a pep_persona
   // Beneficiarios controladores (mismos criterios; sus selects no se tocan)
   if (datos.beneficiarios && datos.beneficiarios.length) {
     var camposBCNoUpper = {tipo_id:1, autoridad_id:1, pais_nac:1, pais_nac2:1, figura:1};
@@ -17975,6 +18013,8 @@ function _nombresAScreening(datos) {
   (ddr.familiares || []).forEach(function(p, i){ add('Conyuge o dependiente #' + (i + 1), p.nombre); });
   (ddr.sociedades || []).forEach(function(p, i){ add('Sociedad vinculada #' + (i + 1), p.razon_social); });
   (ddr.accionistas || []).forEach(function(p, i){ add('Accionista #' + (i + 1), p.nombre); });
+  // PEP de la persona moral o del fideicomiso que no esta en otra seccion (htmlPepOtra).
+  if (datos.pep_otra === 'SI' && datos.pep_persona) arr.push({ parte: datos.pep_persona_parte || 'Otra persona', nombre: String(datos.pep_persona).trim(), pepOtra: true });
   return arr;
 }
 
