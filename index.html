@@ -13350,15 +13350,15 @@ function construirPDFFormato(c, spec) {
             var a = altoDato(f[0], W);
             asegura(a.h + 4);
             dato(f[0], M, W, y, a.n);
-            y -= a.h + 4;
+            y -= a.h + 3;
             return;
           }
           var a0 = altoDato(f[0], CW), a1 = f[1] ? altoDato(f[1], CW) : { n: 0, h: 0 };
           var n = Math.max(a0.n, a1.n), h = Math.max(9 + n * LH_V + 5, a0.h, a1.h);
-          asegura(h + 4);
+          asegura(h + 3);
           dato(f[0], M, CW, y, f[0].op || f[0].chk ? a0.n : n);
           if (f[1]) dato(f[1], M + CW + GAP, CW, y, f[1].op || f[1].chk ? a1.n : n);
-          y -= h + 4;
+          y -= h + 3;
         });
         y -= 6;
       };
