@@ -10986,7 +10986,7 @@ function htmlPepOtra(d) {
   var div = function(h){ return h.replace('<div class="fg', '<div style="' + (otra ? '' : 'display:none') + '" class="pep-otra fg'); };
   return '<div class="fg"></div>'
     + div(fg('Nombre completo de la persona', null, true)) + fi('pep_otra_nombre', capEsc(otra ? d.pep_persona || '' : ''), 'Nombre(s) y apellidos, sin abreviaturas')
-    + div(fg('Papel en el cliente', null, true)) + fs('pep_otra_papel', '<option value=""></option>' + opts(PAPELES_PEP_OTRA, otra ? d.pep_persona_parte || '' : ''))
+    + div(fg('Cargo dentro de la entidad', null, true)) + fs('pep_otra_papel', '<option value=""></option>' + opts(PAPELES_PEP_OTRA, otra ? d.pep_persona_parte || '' : ''))
     + div(fg('Pais de nacionalidad', null, true)) + fs('pep_otra_pais', '<option value=""></option>' + optsPais(otra ? d.pep_otra_pais || '-' : '-'))
     + div('<div class="fg">') + '</div>';
 }
@@ -11994,16 +11994,19 @@ function fichaTab(el,id) {
 function fcHtml(l,v){return '<div class="fc"><div class="fc-l">'+l+'</div><div class="fc-v">'+(v||'-')+'</div></div>';}
 function fgHtml(filas){return '<div class="fg2">'+filas+'</div>';}
 // Datos del cargo del PEP (art. 23 Bis 3), solo si el cliente tiene estatus PEP.
+// Mismos campos y nombres que la tarjeta del alta (selectEstatusPEP y htmlCargoPEP).
 function fichaCargoPEP(c) {
   if (!c.estatus_pep || c.estatus_pep === 'NO APLICA') return '';
-  var per = c.pep_fecha_inicio
-    ? 'Desde el ' + capEsc(c.pep_fecha_inicio) + (c.pep_fecha_fin ? ' hasta el ' + capEsc(c.pep_fecha_fin) : ', en funciones')
-    : (c.pep_fecha_fin ? 'Hasta el ' + capEsc(c.pep_fecha_fin) : '');
   var ing = parseFloat(c.pep_ingreso_mensual) || 0;
-  var persona = (c.tipo === 'PF_MEX' || c.tipo === 'PF_EXT') ? ''
-    : fcHtml('Persona que es PEP', capEsc((c.pep_persona_parte ? c.pep_persona_parte + ': ' : '') + (c.pep_persona || '')));
-  return persona + fcHtml('Cargo del PEP', capEsc(c.pep_cargo || '')) + fcHtml('Dependencia de adscripcion', capEsc(c.pep_dependencia || ''))
-    + fcHtml('Periodo del cargo', per) + fcHtml('Ingreso mensual declarado', ing ? fmtMXN(ing) : '');
+  var esPF = (c.tipo === 'PF_MEX' || c.tipo === 'PF_EXT');
+  var nac = esPF ? null : nacionalidadDelPEP(c);
+  return fcHtml('El PEP es extranjero', c.pep_extranjero === 'SI' || c.pep_extranjero === 'NO' ? c.pep_extranjero : '')
+    + (esPF ? ''
+        : fcHtml('Persona del expediente que es PEP', capEsc(c.pep_persona || '')) + fcHtml('Cargo dentro de la entidad', capEsc(c.pep_persona_parte || ''))
+          + fcHtml('Pais de nacionalidad del PEP', capEsc((nac && nac.pais) || '')))
+    + fcHtml('Cargo', capEsc(c.pep_cargo || '')) + fcHtml('Dependencia o entidad donde esta adscrito', capEsc(c.pep_dependencia || ''))
+    + fcHtml('Fecha de inicio del cargo', capEsc(c.pep_fecha_inicio || '')) + fcHtml('Fecha de fin del cargo', capEsc(c.pep_fecha_fin || ''))
+    + fcHtml(esPF ? 'Ingreso mensual declarado (MXN)' : 'Ingreso mensual declarado del PEP (MXN)', ing ? fmtMXN(ing) : '');
 }
 
 function renderDatosGenerales(c) {
@@ -12861,7 +12864,7 @@ var FCC_ACENTOS = [
   [/\bregimen\b/g,'régimen'],[/\badscripcion\b/g,'adscripción'],[/\binstitucion\b/g,'institución'],[/\bdenominacion\b/g,'denominación'],
   [/\bCedula\b/g,'Cédula'],[/\bVerificacion\b/g,'Verificación'],[/\bfisica\b/g,'física'],
   [/\bMexico\b/g,'México'],[/\bmaximo\b/g,'máximo'],[/\bOperacion\b/g,'Operación'],
-  [/\bDenominacion\b/g,'Denominación'],[/\bextension\b/g,'extensión']
+  [/\bDenominacion\b/g,'Denominación'],[/\bextension\b/g,'extensión'],[/\besta adscrito\b/g,'está adscrito']
 ];
 function fccAcentos(s) {
   var t = String(s || '');
@@ -12899,13 +12902,18 @@ function fccSecciones(c) {
   var esArr = c.es_arrendamiento === 'SI';
   var gen = fccPares(renderDatosGenerales(c));
   // Los datos PEP van en su propia seccion.
-  var ES_PEP = /PEP|^Dependencia de adscripci|^Periodo del cargo$|^Ingreso mensual declarado$/;
+  var ES_PEP = /PEP|^Cargo$|^Dependencia o entidad donde|^Fecha de (inicio|fin) del cargo$|^Ingreso mensual declarado|^Cargo dentro de la entidad$/;
   var pep = gen.filter(function(p){ return p.l && ES_PEP.test(p.l); });
   gen = gen.filter(function(p){ return !(p.l && ES_PEP.test(p.l)); });
   // Con datos se imprime todo, como en el formato en blanco: si el cliente no es PEP, los datos del cargo van vacios.
-  if (!pep.some(function(p){ return p.l === 'Cargo del PEP'; })) {
+  if (!pep.some(function(p){ return p.l === 'Cargo'; })) {
     pep = pep.concat(fccPares(fichaCargoPEP({ tipo: c.tipo, estatus_pep: 'Activo' })).map(function(p){ return { l: p.l, v: '' }; }));
   }
+  // El PEP es extranjero: pregunta de Si o No, como en el alta.
+  pep = pep.map(function(p){
+    if (p.l !== 'El PEP es extranjero') return p;
+    return { l: p.l, op: ['Sí', 'No'], v: p.v === 'SI' ? 'Sí' : p.v === 'NO' ? 'No' : '' };
+  });
   // Apoderado: pregunta de Si o No.
   gen = gen.map(function(p){
     if (p.l !== 'Actua a traves de apoderado') return p;
