@@ -12946,8 +12946,8 @@ function fccSecciones(c) {
   }
   if (c.tipo === 'PM_MEX') {
     add('Representante legal', fccPares(renderRL(c)));
-    // Anexo 4 inciso a) ix): representante y apoderados. El segundo se imprime siempre; sin datos, vacio.
-    add('Segundo apoderado legal (si aplica)', fccPares(renderRL(tieneRL2(c) ? c : {}, 'rl2_')));
+    // Anexo 4 inciso a) ix): representante y apoderados. El segundo solo se imprime si el expediente lo tiene (decision del usuario, 17 dic 2026).
+    if (tieneRL2(c)) add('Segundo apoderado legal', fccPares(renderRL(c, 'rl2_')));
     // Documentos que se agregan en copia simple, cotejados con el original, y firma del funcionario.
     s.push(fccDocumentosPM(c));
   }
