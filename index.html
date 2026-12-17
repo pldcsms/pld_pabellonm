@@ -12879,6 +12879,8 @@ function fccSecciones(c) {
     add('Representante legal', fccPares(renderRL(c)));
     // Anexo 4 inciso a) ix): representante y apoderados. El segundo se imprime siempre; sin datos, vacio.
     add('Segundo apoderado legal (si aplica)', fccPares(renderRL(tieneRL2(c) ? c : {}, 'rl2_')));
+    // Documentos que se agregan en copia simple, cotejados con el original, y firma del funcionario.
+    s.push(fccDocumentosPM(c));
   }
   if (c.tipo === 'PM_SIMP') add('Representante o funcionario', fccPares(renderRL(c)));
   if (c.tipo === 'FIDEICOMISO') add('Delegado fiduciario', fccPares(renderDF(c)));
@@ -12987,9 +12989,9 @@ function specFormatoConocimiento(c) {
     + (c.tipo === 'PM_MEX' || c.tipo === 'FIDEICOMISO' ? ' y' : ', que la declaración sobre la existencia del dueño beneficiario es correcta y')
     + ' que los recursos con los que '
     + 'realizaré las operaciones son de procedencia lícita. Me obligo a informar a ' + entNom + ' cualquier cambio en esta información.';
-  // En persona fisica el cotejo lo manifiesta el funcionario en "Documentos que se agregan".
+  // En persona fisica y en persona moral mexicana el cotejo lo manifiesta el funcionario en "Documentos que se agregan".
   var declA = 'El asesor comercial hace constar que recabó estos datos directamente del cliente'
-    + ((c.tipo === 'PF_MEX' || c.tipo === 'PF_EXT') ? '.' : ' y que tuvo a la vista los documentos originales con los que se cotejaron.');
+    + ((c.tipo === 'PF_MEX' || c.tipo === 'PF_EXT' || c.tipo === 'PM_MEX') ? '.' : ' y que tuvo a la vista los documentos originales con los que se cotejaron.');
   var fir = fccFirmante(c);
   return {
     clave: 'fcc',
@@ -13010,6 +13012,24 @@ function specFormatoConocimiento(c) {
 }
 
 function construirFormatoConocimientoPDF(c) { return construirPDFFormato(c, specFormatoConocimiento(c)); }
+
+// Persona moral mexicana: documentos que se agregan en copia simple, cotejados
+// con el original, y la firma del funcionario que los tuvo a la vista. Va
+// despues del segundo apoderado legal (fccSecciones).
+function fccDocumentosPM(c) {
+  var ent = ENTIDADES.filter(function(x){ return x.id === c.entidad_id; })[0] || {};
+  var entNom = ent.nombre || c.entidad_nombre || c.entidad_id || '';
+  return { titulo: 'Documentos que se agregan', items: [
+      { nota: 'Agrego a la presente copia simple legible de los siguientes documentos, previamente cotejados con el original (marque los que se agregan):' },
+      { decl: 'Acta constitutiva inscrita en el Registro Público de la Propiedad' },
+      { decl: 'O copia certificada del acta constitutiva (con sello original)' },
+      { decl: 'Cédula de identificación fiscal expedida por el SAT' },
+      { decl: 'Identificación del representante legal' },
+      { decl: 'Poder del representante legal' },
+      { decl: 'Comprobante de domicilio con antigüedad no mayor a tres meses' }
+    ], firmaLado: { texto: 'Manifiesto que he tenido a la vista los documentos originales para cotejo.',
+      titulo: 'NOMBRE Y FIRMA DEL FUNCIONARIO', nombre: '', cargo: 'Funcionario de ' + entNom } };
+}
 
 // Persona fisica: documentos que se agregan en copia simple, cotejados con el
 // original, y la firma del funcionario que los tuvo a la vista.
