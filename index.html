@@ -1584,17 +1584,19 @@ var DOCS_OBL = {
                'Comprobante de domicilio (max 3 meses)','Formato de Conocimiento del Cliente'],
   PF_EXT:    ['Pasaporte vigente o documento migratorio INM','Comprobante de domicilio',
                'Formato de Conocimiento del Cliente'],
-  // Persona moral: la constancia de beneficiario controlador es obligatoria;
-  // la de dueño beneficiario es complementaria salvo que lo declare (3 dic 2026).
+  // Persona moral: el beneficiario controlador se acredita con el Formulario
+  // de Beneficiario Controlador y PEP; la "Constancia de Beneficiario
+  // Controlador" se quito como documento (18 dic 2026, decision del usuario).
+  // La de dueño beneficiario es complementaria salvo que lo declare (3 dic 2026).
   PM_MEX:    ['Acta constitutiva (testimonio o copia certificada)','Cedula de Identificacion Fiscal (SAT)',
                'Comprobante de domicilio (max 3 meses)','Poder notarial del representante legal',
-               'Identificacion del representante legal','Constancia de Beneficiario Controlador',
+               'Identificacion del representante legal',
                'Formulario de Beneficiario Controlador y PEP','Formato de Conocimiento del Cliente'],
   PM_SIMP:   [], // entidad regulada — sin documentos obligatorios
-  // Fideicomiso: la constancia de beneficiario controlador siempre es
-  // obligatoria (3 dic 2026).
+  // Fideicomiso: igual que persona moral, el formulario sustituye a la
+  // constancia de beneficiario controlador (18 dic 2026).
   FIDEICOMISO:['Testimonio o acta constitutiva del fideicomiso','Cedula de Identificacion Fiscal del fideicomiso',
-               'Identificacion del delegado fiduciario','Constancia de Beneficiario Controlador',
+               'Identificacion del delegado fiduciario',
                'Formulario de Beneficiario Controlador y PEP','Formato de Conocimiento del Cliente']
 };
 // Docs condicionalmente obligatorios: clave=nombre del doc, valor=función(cliente)→bool
@@ -1663,14 +1665,14 @@ var DOCS = {
   PM_MEX:    ['Acta constitutiva (testimonio o copia certificada)','Cedula de Identificacion Fiscal (SAT)',
                'Comprobante de domicilio (max 3 meses)','Poder notarial del representante legal',
                'Identificacion del representante legal','Constancia declaracion de Dueno Beneficiario',
-               'Constancia de Beneficiario Controlador','Formulario de Beneficiario Controlador y PEP',
+               'Formulario de Beneficiario Controlador y PEP',
                'Formato de Conocimiento del Cliente','Cuestionario Ampliado PLD','Avisos y acuses','Otros documentos soporte'],
   PM_SIMP:   ['Documento que acredite existencia legal','Cedula de Identificacion Fiscal (SAT)',
                'Comprobante de domicilio','Identificacion del representante / funcionario',
                'Formato de Conocimiento del Cliente','Cuestionario Ampliado PLD','Avisos y acuses','Otros documentos soporte'],
   FIDEICOMISO:['Testimonio o acta constitutiva del fideicomiso','Cedula de Identificacion Fiscal del fideicomiso',
                'Poder del delegado fiduciario (si no esta en acta)','Identificacion del delegado fiduciario',
-               'Constancia de Beneficiario Controlador','Formulario de Beneficiario Controlador y PEP',
+               'Formulario de Beneficiario Controlador y PEP',
                'Constancia declaracion de Dueno Beneficiario',
                'Formato de Conocimiento del Cliente','Cuestionario Ampliado PLD','Avisos y acuses','Otros documentos soporte']
 };
