@@ -7243,7 +7243,7 @@ function opsDelClienteReval(c, ops, desde, hasta) {
 }
 
 // Lo que realmente paso en la ventana.
-function observadoReval(ops) {
+function observadoReval(ops, sinPartes) {
   var o = { n: ops.length, meses: {}, porMes: {}, efectivoN: 0, efectivoMXN: 0, totalMXN: 0, monedas: {}, instrumentos: [],
             pagoConDato: 0, terceros: false, tercerosNombres: [], contratos: [], efArt32: {}, efCv: {} };
   ops.forEach(function(op){
@@ -7276,6 +7276,11 @@ function observadoReval(ops) {
   o.numMeses = Object.keys(o.meses).length;
   o.maxMesMXN = Object.keys(o.porMes).reduce(function(mx, k){ return Math.max(mx, o.porMes[k]); }, 0);
   o.moneda = o.monedas.OTRA ? 'OTRA' : o.monedas.USD ? 'USD' : 'MXN';
+  // Lo mismo, separado por actividad (expedientes con compraventa y arrendamiento).
+  if (!sinPartes) {
+    var esAri = function(op){ return (op.fraccion || 'INM') === 'ARI'; };
+    o.partes = { arr: observadoReval(ops.filter(esAri), true), cv: observadoReval(ops.filter(function(op){ return !esAri(op); }), true) };
+  }
   return o;
 }
 
@@ -7378,6 +7383,22 @@ function desviacionSinPagosReval(c, ob, ventana) {
 
 // ventana: { desde, hasta } del ciclo. Sin ella no se evalua la falta de pagos.
 function evaluarReval(c, ops, ventana) {
+  if (!dosActividades(c)) return evaluarRevalUna(c, ops, ventana);
+  // Dos actividades: cada una se evalua con sus operaciones y su perfil. El
+  // expediente toma el nivel mas alto y junta las desviaciones de las dos.
+  var esAri = function(o){ return (o.fraccion || 'INM') === 'ARI'; };
+  var ea = evaluarRevalUna(vistaActividad(c, 'arr'), ops.filter(esAri), ventana);
+  var ec = evaluarRevalUna(vistaActividad(c, 'cv'), ops.filter(function(o){ return !esAri(o); }), ventana);
+  var ob = observadoReval(ops), r = combinarRiesgoActividades(ea.res, ec.res, c);
+  var desv = ea.desv.map(function(x){ return 'Arrendamiento: ' + x; }).concat(ec.desv.map(function(x){ return 'Compraventa: ' + x; }));
+  var ant = c.riesgo || '';
+  var ia = NIVELES_EBR.indexOf(ant), in_ = NIVELES_EBR.indexOf(r.nivel);
+  var cambio = ia < 0 ? 'nuevo' : in_ > ia ? 'sube' : in_ < ia ? 'baja' : 'igual';
+  var obs = (ea.obs || ec.obs) ? { dual: true, arr: ea.obs, cv: ec.obs } : null;
+  return { c: c, ob: ob, desv: desv, res: r, anterior: ant, cambio: cambio, fuente: ob.n ? 'observado' : 'declarado', registro: null, obs: obs,
+           partes: { arr: ea, cv: ec } };
+}
+function evaluarRevalUna(c, ops, ventana) {
   var ob = observadoReval(ops);
   var ap = aplicarObservadoReval(c, ob);
   var sinPagos = desviacionSinPagosReval(c, ob, ventana);
@@ -7573,6 +7594,8 @@ function verReval(i) {
       + '. Efectivo en ' + ob.efectivoN + (ob.efectivoN ? ', por ' + pesos(ob.efectivoMXN) : '')
       + '. Moneda: ' + Object.keys(ob.monedas).join(', ') + '.'
     : 'Sin operaciones en la ventana. La dimension transaccional usa el perfil declarado.';
+  if (e.partes && ob.n) obs += ' Arrendamiento: ' + e.partes.arr.ob.n + ' operaciones por ' + pesos(e.partes.arr.ob.totalMXN)
+    + '; compraventa: ' + e.partes.cv.ob.n + ' por ' + pesos(e.partes.cv.ob.totalMXN) + '.';
   var accion = '';
   if (reg) {
     accion = '<div style="font-size:13px;color:var(--tx2)">' + capEsc(reg.estado) + ' por ' + capEsc(reg.evaluado_por || '') + ' el ' + capEsc(reg.fecha_evaluacion || '')
@@ -7602,6 +7625,7 @@ function verReval(i) {
             + fcHtml('Dimension transaccional', r.puntaje_tx + ' puntos, ' + r.nivel_tx + (e.fuente === 'declarado' ? ', con el perfil declarado' : ', con lo observado'))
             + fcHtml('Reglas', r.reglas.length ? capEsc(r.reglas.map(function(x){ return x.motivo + ': ' + x.nivel; }).join('; ')) : 'Ninguna'))
       + fcHtml('Observado', capEsc(obs)))
+    + (r.actividades ? '<div style="margin:10px 0">' + htmlActividadesRiesgo(r.actividades) + '</div>' : '')
     + (r.modelo === 'reglas'
         ? '<div style="margin:10px 0"><div style="font-size:12px;font-weight:600;color:var(--tx1);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Reglas que se cumplen</div>'
           + htmlReglasRiesgo(r.reglas, r.agravantes, r.subio, r.umbral) + '</div>'
@@ -7711,7 +7735,7 @@ function guardarReval(e, texto, cb) {
     operaciones: ob.n, meses_con_operaciones: ob.numMeses || 0,
     efectivo_operaciones: ob.efectivoN, efectivo_mxn: r2(ob.efectivoMXN), total_mxn: r2(ob.totalMXN),
     moneda_observada: ob.n ? ob.moneda : '',
-    desviaciones: e.desv,
+    desviaciones: e.desv, actividades: r.actividades || '',
     screening: { fecha: hoy(), listas: e.scrListas || 0, coincidencias: (e.scr || []).map(function(m){ return m.parte + ': ' + m.nombre_evaluado + ' / ' + m.nombre + ' (' + m.lista + ', ' + m.score + '%)'; }) },
     perfil_declarado: perfilTxDe(c), perfil_operado: e.operado || null,
     estado: e.cambio === 'igual' ? 'Confirmada' : 'Aprobada',
@@ -7728,7 +7752,9 @@ function guardarReval(e, texto, cb) {
     // Lo observado que sostuvo el nivel queda con el expediente hasta la
     // siguiente revaloracion; sin operaciones en la ventana se limpia, salvo
     // que la falta de pagos sea una desviacion (queda solo la marca).
-    c2.reval_obs = e.obs ? { ciclo: cic.clave, fecha: hoy(), op: c.es_arrendamiento === 'SI' ? 'arr' : 'cv', campos: e.obs.campos, marcas: e.obs.marcas } : '';
+    c2.reval_obs = !e.obs ? ''
+      : e.obs.dual ? { ciclo: cic.clave, fecha: hoy(), op: 'ambas', arr: e.obs.arr, cv: e.obs.cv }
+      : { ciclo: cic.clave, fecha: hoy(), op: c.es_arrendamiento === 'SI' ? 'arr' : 'cv', campos: e.obs.campos, marcas: e.obs.marcas };
     if (e.obs && e.obs.sin_pagos) c2.reval_obs.sin_pagos = true;
     c2.ciclo_ult_revaluacion = cic.clave;
     c2.fecha_ult_revaluacion = hoy();
@@ -8581,6 +8607,13 @@ function calcEBRReglas(d) {
 // operacion (compraventa o arrendamiento) despues de revalorarse.
 function obsRevalVigente(d) {
   var ro = d && d.reval_obs;
+  // Dos actividades: vale si lo observado de alguna de las dos sigue vigente.
+  if (dosActividades(d)) {
+    var oa = obsRevalVigente(vistaActividad(d, 'arr')), oc = obsRevalVigente(vistaActividad(d, 'cv'));
+    if (!oa && !oc) return null;
+    return { ciclo: (oa || oc).ciclo, fecha: (oa || oc).fecha, op: 'ambas', campos: Object.assign({}, oa ? oa.campos : {}, oc ? oc.campos : {}),
+             sin_pagos: !!(oa && oa.sin_pagos && !oc) };
+  }
   if (!ro || !ro.ciclo || !ro.campos) return null;
   if ((ro.op === 'arr') !== (d.es_arrendamiento === 'SI')) return null;
   return ro;
@@ -8602,6 +8635,11 @@ function nombreCicloReval(clave) {
 
 // Nivel de riesgo del cliente con el modelo activo en la configuracion.
 function calcEBR(d) {
+  // Dos actividades: una vez por cada una, y manda el nivel mas alto.
+  if (dosActividades(d)) return combinarRiesgoActividades(calcEBRUna(vistaActividad(d, 'arr')), calcEBRUna(vistaActividad(d, 'cv')), d);
+  return calcEBRUna(d);
+}
+function calcEBRUna(d) {
   var d2 = conObservadoReval(d);
   var r = modeloEBRActivo() === 'puntos' ? calcEBRPuntos(d2) : calcEBRReglas(d2);
   if (d2 !== d) r.observado_ciclo = d.reval_obs.ciclo;
@@ -8614,6 +8652,7 @@ function calcEBR(d) {
 function aplicarRiesgo(obj, r) {
   obj.riesgo = r.nivel;
   obj.riesgo_motivo = r.motivo;
+  obj.riesgo_actividades = r.actividades || '';   // nivel de cada actividad, en expedientes con las dos
   if (r.modelo === 'reglas') {
     obj.riesgo_modelo = 'reglas';
     obj.riesgo_reglas = r.reglas.map(function(x){ return { id: x.id, t: x.t, nv: x.nv, det: x.det || '' }; });
@@ -9264,12 +9303,12 @@ function textoBloqueoEfCv(r) {
 // edicion que cambie el nivel o el perfil, cada revaloracion y cada resolucion
 // de screening que cambie el nivel.
 var LISTA_HIST = 'PLD_HistorialRiesgo';
-var CAMPOS_PTX_HIST = ['es_arrendamiento', 'ptx_arr_pago', 'ptx_arr_numops', 'ptx_arr_frec', 'renta_monto', 'renta_moneda',
+var CAMPOS_PTX_HIST = ['es_arrendamiento', 'actividad_extra', 'ptx_arr_pago', 'ptx_arr_numops', 'ptx_arr_frec', 'renta_monto', 'renta_moneda',
   'ptx_arr_efectivo', 'ptx_arr_origen', 'ptx_arr_origen_otro', 'ptx_cv_pago', 'ptx_cv_numops', 'ptx_cv_moneda',
   'ptx_cv_contrapartes', 'ptx_cv_efectivo_mxn', 'ptx_cv_origen', 'ptx_cv_origen_otro', 'ptx_monto_max_mensual', 'razon_opera_mx', 'razon_opera_mx_otro',
   'canal_operacion', 'canal_intermediario', 'ptx_inst_alto',
   'pep_ingreso_mensual'];
-var ETQ_PTX_HIST = { es_arrendamiento: 'tipo de cliente', ptx_arr_pago: 'tipo de pago', ptx_arr_numops: 'operaciones por periodo',
+var ETQ_PTX_HIST = { es_arrendamiento: 'tipo de cliente', actividad_extra: 'segunda actividad', ptx_arr_pago: 'tipo de pago', ptx_arr_numops: 'operaciones por periodo',
   ptx_arr_frec: 'frecuencia', renta_monto: 'renta', renta_moneda: 'moneda de la renta', ptx_arr_efectivo: 'uso de efectivo',
   ptx_arr_origen: 'origen de los recursos', ptx_arr_origen_otro: 'origen de los recursos', ptx_cv_pago: 'tipo de pago',
   ptx_cv_numops: 'numero de operaciones', ptx_cv_moneda: 'moneda de pago', ptx_cv_contrapartes: 'contrapartes',
@@ -9298,6 +9337,17 @@ function perfilOperado(c, ob, desde, hasta) {
   var p = { desde: desde, hasta: hasta, n: ob.n, meses: ob.numMeses || 0, total_mxn: r2(ob.totalMXN), max_mensual_mxn: r2(ob.maxMesMXN),
             efectivo_n: ob.efectivoN, efectivo_mxn: r2(ob.efectivoMXN), moneda: ob.n ? ob.moneda : '', instrumentos: ob.instrumentos || [], campos: {} };
   if (!ob.n) return p;
+  // Dos actividades: lo operado de cada una con sus operaciones; el monto
+  // maximo mensual y los instrumentos, con todas.
+  if (dosActividades(c) && ob.partes) {
+    var pa = perfilOperado(vistaActividad(c, 'arr'), ob.partes.arr, desde, hasta), pc = perfilOperado(vistaActividad(c, 'cv'), ob.partes.cv, desde, hasta);
+    p.campos = Object.assign({}, pa.campos, pc.campos);
+    p.contratos = (ob.contratos || []).length; p.terceros = ob.tercerosNombres || [];
+    p.campos.ptx_monto_max_mensual = r2(ob.maxMesMXN);
+    p.campos.ptx_inst_alto = instAltoObservado(ob.instrumentos);
+    p.por_actividad = { arr: { n: pa.n, total_mxn: pa.total_mxn }, cv: { n: pc.n, total_mxn: pc.total_mxn } };
+    return p;
+  }
   if (c.es_arrendamiento === 'SI') {
     p.campos.ptx_arr_efectivo = !ob.efectivoN ? 'NUNCA' : (ob.efectivoN / ob.n >= 0.5 ? 'HABITUAL' : 'OCASIONAL');
     p.campos.ptx_arr_numops = (ob.n > ob.numMeses || (ob.contratos || []).length >= 2) ? 'VARIAS' : 'UNA';
@@ -9325,6 +9375,7 @@ function fmtCampoPtx(k, o) {
   if (k === 'renta_monto' || k === 'ptx_cv_efectivo_mxn' || k === 'ptx_monto_max_mensual' || k === 'pep_ingreso_mensual') return fmtMXN(v);
   if (k === 'renta_moneda') return v === 'OTRA' ? 'Otra divisa' : v === 'USD' ? 'USD - Dolares' : 'MXN - Pesos';
   if (k === 'es_arrendamiento') return TIPO_CLIENTE_FRAC[v] || String(v);
+  if (k === 'actividad_extra') return v === 'SI' ? 'Compraventa y arrendamiento' : '';
   if (k === 'ptx_inst_alto') return ptxEtiqueta(INST_ALTO, v);
   if (k === 'canal_operacion') return ptxEtiqueta(CANALES_OPERACION, v) + (v === 'INTERMEDIARIO' && o.canal_intermediario ? ': ' + o.canal_intermediario : '');
   var t = cat ? ptxEtiqueta(cat, v) : String(v);
@@ -9349,12 +9400,13 @@ function difPerfilTx(k, vigente, operado) {
 // Tabla de las tres versiones del perfil. operado puede venir vacio (se llena
 // despues, al terminar de leer las operaciones).
 function tablaPerfilTx(c, operado) {
-  var filas = (c.es_arrendamiento === 'SI') ? FILAS_PTX_ARR : FILAS_PTX_CV;
+  var filas = filasPerfilTx(c);
   var orig = (c.perfil_tx_original && c.perfil_tx_original.campos) || perfilTxDe(c);
   var oc = operado && operado.n ? operado.campos : null;
   var td = function(t, extra){ return '<td style="font-size:12px' + (extra || '') + '">' + (t ? capEsc(t) : '<span style="color:var(--tx3)">-</span>') + '</td>'; };
   return '<div class="twrap"><table><thead><tr><th>Campo</th><th>Declarado original</th><th>Declarado vigente</th><th>Operado</th></tr></thead><tbody>'
     + filas.map(function(f){
+        if (!f[0]) return '<tr><td colspan="4" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--tx2)">' + f[1] + '</td></tr>';
         var k = f[0], dif = difPerfilTx(k, c, oc);
         return '<tr><td style="font-size:12px;font-weight:500">' + f[1] + '</td>'
           + td(fmtCampoPtx(k, orig)) + td(fmtCampoPtx(k, c))
@@ -9426,6 +9478,7 @@ function renderHistorialRiesgo(c) {
       var det = capEsc(h.motivo || '')
         + ((h.perfil_cambios || []).length ? '<div style="font-size:11px;color:var(--tx3)">Perfil transaccional modificado: '
           + capEsc(h.perfil_cambios.map(function(k){ return ETQ_PTX_HIST[k] || k; }).filter(function(x, i, a){ return a.indexOf(x) === i; }).join(', ')) + '</div>' : '')
+        + (h.actividad_agregada ? '<div style="font-size:11px;color:var(--tx3)">Actividad agregada al expediente: ' + capEsc(h.actividad_agregada) + '</div>' : '')
         + (h.justificacion ? '<div style="font-size:11px;color:var(--tx3)">Justificacion: ' + capEsc(h.justificacion) + '</div>' : '');
       return '<tr><td style="white-space:nowrap">' + capEsc(String(h.fecha || '').replace('T', ' ').substring(0, 16)) + '</td>'
         + '<td>' + capEsc(h.origen || '') + (h.ciclo ? '<div style="font-size:11px;color:var(--tx3)">Ciclo ' + capEsc(h.ciclo) + '</div>' : '') + '</td>'
@@ -9704,20 +9757,312 @@ function toggleDuenoBen(val) {
 // --- TIPO DE CLIENTE POR FRACCION (perfil transaccional) ---
 // Se inserta en "Datos generales del expediente" de todos los tipos de cliente.
 var TIPO_CLIENTE_FRAC = { NO: 'Compraventa de inmueble (Fr V)', SI: 'Cliente de Arrendamiento (Fr XV)' };
+// ── Expediente con dos actividades (22 dic 2026) ──
+// Un cliente puede ser de compraventa (Fr. V) y de arrendamiento (Fr. XV) en
+// el mismo expediente. es_arrendamiento conserva la actividad con la que nacio
+// el expediente y actividad_extra = 'SI' dice que despues se le agrego la
+// otra. Umbrales, limites de efectivo y avisos ya iban por la fraccion de cada
+// operacion. El riesgo y la revaloracion se calculan una vez por actividad,
+// sobre una vista del expediente con una sola (vistaActividad), y el
+// expediente toma el nivel mas alto (decision del usuario).
+var ACT_NOMBRE = { arr: 'Arrendamiento (Fr. XV)', cv: 'Compraventa (Fr. V)' };
+var ACT_AMBAS = 'Compraventa de inmueble (Fr V) y arrendamiento (Fr XV)';
+function dosActividades(c) { return !!c && c.actividad_extra === 'SI'; }
+function tieneArr(c) { return !!c && (c.es_arrendamiento === 'SI' || c.actividad_extra === 'SI'); }
+function tieneCv(c) { return !!c && (c.es_arrendamiento !== 'SI' || c.actividad_extra === 'SI'); }
+function textoActividades(c) {
+  return dosActividades(c) ? ACT_AMBAS : (c && c.es_arrendamiento === 'SI' ? TIPO_CLIENTE_FRAC.SI : TIPO_CLIENTE_FRAC.NO);
+}
+// Copia del expediente con una sola actividad ('arr' o 'cv') y, de lo
+// observado en la ultima revaloracion, solo lo de esa actividad.
+function vistaActividad(c, act) {
+  if (!c) return c;
+  var v = Object.assign({}, c);
+  v.es_arrendamiento = act === 'arr' ? 'SI' : 'NO';
+  v.actividad_extra = '';
+  var ro = c.reval_obs;
+  if (ro && ro.op === 'ambas') {
+    var p = ro[act];
+    v.reval_obs = p ? { ciclo: ro.ciclo, fecha: ro.fecha, op: act, campos: p.campos || {}, marcas: p.marcas || {} } : '';
+    if (p && p.sin_pagos) v.reval_obs.sin_pagos = true;
+  }
+  return v;
+}
+// De los resultados de las dos actividades manda el nivel mas alto. Con el
+// mismo nivel, el de mayor puntaje (o mas reglas y agravantes) y, si empatan,
+// la actividad con la que nacio el expediente.
+function combinarRiesgoActividades(ra, rc, d) {
+  var peso = function(r){ return r.modelo === 'reglas' ? (Number(r.agravantes) || 0) + (r.reglas || []).length : (Number(r.puntaje) || 0); };
+  var ia = NIVELES_EBR.indexOf(ra.nivel), ic = NIVELES_EBR.indexOf(rc.nivel);
+  var manda = ia > ic ? 'arr' : ic > ia ? 'cv' : peso(ra) > peso(rc) ? 'arr' : peso(rc) > peso(ra) ? 'cv' : (d && d.es_arrendamiento === 'SI' ? 'arr' : 'cv');
+  var r = Object.assign({}, manda === 'arr' ? ra : rc);
+  r.actividades = { arr: { nivel: ra.nivel, motivo: ra.motivo || '' }, cv: { nivel: rc.nivel, motivo: rc.motivo || '' }, manda: manda };
+  var cic = ra.observado_ciclo || rc.observado_ciclo;
+  if (cic) r.observado_ciclo = cic;
+  return r;
+}
+// El nivel de cada actividad, a la vista (ficha y revaloracion).
+function htmlActividadesRiesgo(a) {
+  if (!a || !a.arr || !a.cv) return '';
+  var una = function(k){
+    return '<span class="pill ' + pR(a[k].nivel) + '" style="white-space:normal;text-align:left;line-height:1.4" title="' + capEsc(a[k].motivo || '') + '">'
+      + ACT_NOMBRE[k] + ': <strong>' + capEsc(a[k].nivel || '-') + '</strong></span>';
+  };
+  return '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--tx3)"><span>Nivel por actividad:</span>'
+    + una('arr') + una('cv') + '<span>El expediente toma el más alto'
+    + (a.arr.nivel !== a.cv.nivel ? ', el de ' + (a.manda === 'arr' ? 'arrendamiento' : 'compraventa') : '')
+    + '; el motivo y las reglas que se muestran son los de ' + (a.manda === 'arr' ? 'arrendamiento' : 'compraventa') + '.</span></div>';
+}
+// Filas del perfil transaccional. Con dos actividades van las de cada una y,
+// al final, lo que se declara una sola vez. Una fila sin campo es un titulo.
+function filasPerfilTx(c) {
+  if (!dosActividades(c)) return tieneArr(c) ? FILAS_PTX_ARR : FILAS_PTX_CV;
+  var COMUN = { ptx_monto_max_mensual: 1, ptx_inst_alto: 1, canal_operacion: 1, razon_opera_mx: 1 };
+  var propias = function(l){ return l.filter(function(f){ return !COMUN[f[0]]; }); };
+  return [['', ACT_NOMBRE.arr]].concat(propias(FILAS_PTX_ARR), [['', ACT_NOMBRE.cv]], propias(FILAS_PTX_CV),
+    [['', 'Las dos actividades']], FILAS_PTX_ARR.filter(function(f){ return COMUN[f[0]]; }));
+}
+// La actividad que se le puede agregar al expediente ('arr' o 'cv'); '' si ya
+// tiene las dos o si esta en validacion, bloqueado o dado de baja.
+function actividadAgregable(c) {
+  if (!c || dosActividades(c) || c.aprobacion === 'Pendiente' || c.bloqueo_scr) return '';
+  if (c.estatus === 'Baja' || c.estatus === 'Bloqueado') return '';
+  return c.es_arrendamiento === 'SI' ? 'cv' : c.es_arrendamiento === 'NO' ? 'arr' : '';
+}
+function btnAgregarActividad(c) {
+  var act = actividadAgregable(c);
+  if (!act || esTelefono()) return '';
+  return '<button class="btn" title="El mismo expediente lleva las dos actividades" onclick="abrirAgregarActividad(\'' + capEsc(c.id) + '\',\'' + act + '\')">Agregar '
+    + (act === 'cv' ? 'compraventa' : 'arrendamiento') + '</button>';
+}
+function notaActividadExtra(c) {
+  var a = c && c.actividad_extra_alta;
+  if (!dosActividades(c) || !a) return '';
+  var ant = ((c.perfil_tx_original || {}).actividad_extra || {}).monto_max_anterior;
+  return '<div style="font-size:12px;color:var(--tx3);margin-top:6px">' + (a.actividad === 'arr' ? 'Arrendamiento agregado' : 'Compraventa agregada')
+    + ' al expediente el ' + capEsc(a.fecha || '') + (a.usuario ? ', por ' + capEsc(a.usuario) : '')
+    + '. El perfil original de esa actividad es el declarado ese día'
+    + (ant !== undefined ? '; el monto máximo mensual se volvió a declarar para las dos actividades (antes ' + (ant === '' ? 'sin dato' : fmtMXN(ant)) + ')' : '') + '.</div>';
+}
+// Captura de operaciones: el cliente elegido no tiene la actividad de la
+// fraccion. Bajo el selector se ofrece agregarsela a su expediente.
+function hintActividadOp(sel, c, act) {
+  if (!sel || !sel.parentNode) return;
+  var h = sel.parentNode.querySelector('.act-hint');
+  if (!h) { h = document.createElement('span'); h.className = 'fhint act-hint'; sel.parentNode.appendChild(h); }
+  var falta = !!c && !(act === 'arr' ? tieneArr(c) : tieneCv(c));
+  h.style.display = falta ? '' : 'none';
+  h.innerHTML = !falta ? '' : 'El expediente de este cliente es solo de ' + (act === 'arr' ? 'compraventa' : 'arrendamiento') + '. '
+    + (actividadAgregable(c) === act
+        ? '<a href="#" onclick="abrirAgregarActividad(\'' + capEsc(c.id) + '\',\'' + act + '\');return false">Agregar '
+          + (act === 'arr' ? 'arrendamiento' : 'compraventa') + ' a su expediente</a>'
+        : 'No se le puede agregar la otra actividad mientras esté en validación, bloqueado o dado de baja.');
+}
+// Ventana para agregar la otra actividad a un expediente. Solo pide lo propio
+// de la actividad nueva: datos generales, documentos y personas relacionadas
+// se quedan como estan. pre: lo capturado en un alta que resulto duplicada.
+function abrirAgregarActividad(idCli, act, pre) {
+  var c = clientePorId(idCli);
+  if (!c) { toast('No se encontró el expediente', 'e'); return; }
+  if (actividadAgregable(c) !== act) {
+    toast(dosActividades(c) ? 'El expediente ya tiene las dos actividades'
+      : 'A este expediente no se le puede agregar la actividad (en validación, bloqueado o dado de baja)', 'w');
+    return;
+  }
+  pre = pre || {};
+  var m = document.getElementById('mo-actividad');
+  if (!m) {
+    m = document.createElement('div'); m.className = 'mo-bg'; m.id = 'mo-actividad';
+    m.innerHTML = '<div class="mo" style="width:760px"><div class="mo-h"><span class="mo-t" id="mo-actividad-t"></span>'
+      + '<button class="btn btn-sm" onclick="cerrarMo(\'mo-actividad\')">X</button></div><div class="mo-b" id="mo-actividad-b" style="padding:0"></div></div>';
+    document.body.appendChild(m);
+  }
+  var sel = function(k, cat, v, extra) {
+    var h = '<select class="sel" data-na="' + k + '"' + (extra || '') + '><option value="">-- Seleccionar --</option>';
+    cat.forEach(function(o){ h += '<option value="' + o[0] + '"' + (v === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; });
+    return h + '</select></div>';
+  };
+  var inp = function(k, v, tipo, ph) {
+    return '<input class="inp' + (tipo === 'number' ? ' mono' : '') + '" data-na="' + k + '"' + (tipo ? ' type="' + tipo + '"' : '')
+      + (tipo === 'number' ? ' min="0" step="0.01"' : '') + ' value="' + capEsc(v === undefined || v === null ? '' : v) + '"' + (ph ? ' placeholder="' + ph + '"' : '')
+      + (tipo ? '' : ' oninput="this.value=this.value.toUpperCase()" style="text-transform:uppercase"') + '></div>';
+  };
+  var mon = function(k, v) {
+    return '<select class="sel" data-na="' + k + '"><option value="MXN"' + (v !== 'USD' ? ' selected' : '') + '>MXN - Pesos</option>'
+      + '<option value="USD"' + (v === 'USD' ? ' selected' : '') + '>USD - Dolares</option></select></div>';
+  };
+  var otro = function(k, v, ver) {
+    return '<div class="fg full na-otro" style="' + (ver ? '' : 'display:none') + '"><label class="lbl">Especifique el origen <span class="req">*</span></label>'
+      + '<input class="inp" data-na="' + k + '" value="' + capEsc(v || '') + '" oninput="this.value=this.value.toUpperCase()" style="text-transform:uppercase"></div>';
+  };
+  var tit = function(x){ return '<div class="fg full" style="font-size:12px;font-weight:700;color:var(--tx2);text-transform:uppercase;letter-spacing:.04em;margin-top:4px">' + x + '</div>'; };
+  var cuerpo;
+  if (act === 'cv') {
+    cuerpo = tit('Inmueble')
+      + '<div class="fg req-field"><label class="lbl">Fraccionamiento <span class="req">*</span></label>'
+      + selectorFraccHtml(pre.nombre_fraccionamiento, c.entidad_id, 'data-na="nombre_fraccionamiento"') + '</div>'
+      + fg('Numero de lote (opcional)', null, false) + inp('lote', pre.lote_inmueble)
+      + fg('Precio pactado (sin IVA)', null, true) + inp('precio', '', 'number', '0.00')
+      + fg('Moneda del precio', null, true) + mon('moneda_precio', '')
+      + tit('Perfil transaccional de la compraventa')
+      + fg('Tipo de pago', null, true) + sel('ptx_cv_pago', PTX_CV_PAGO, pre.ptx_cv_pago)
+      + fg('Numero de operaciones', null, true) + sel('ptx_cv_numops', PTX_CV_NUMOPS, pre.ptx_cv_numops)
+      + fg('Moneda de pago', null, true) + sel('ptx_cv_moneda', PTX_MONEDA, pre.ptx_cv_moneda)
+      + fg('Contrapartes', null, true) + sel('ptx_cv_contrapartes', PTX_CONTRAPARTES, pre.ptx_cv_contrapartes)
+      + fg('Monto que se pagara en efectivo (MXN)', null, true) + inp('ptx_cv_efectivo_mxn', pre.ptx_cv_efectivo_mxn, 'number', '0.00')
+      + fg('Origen de los recursos', null, true) + sel('ptx_cv_origen', PTX_ORIGEN, pre.ptx_cv_origen, ' onchange="ptxOtro(this,\'na-otro\')"')
+      + otro('ptx_cv_origen_otro', pre.ptx_cv_origen_otro, pre.ptx_cv_origen === 'OTRO');
+  } else {
+    cuerpo = tit('Contrato de arrendamiento')
+      + '<div class="fg full req-field"><label class="lbl">Inmueble arrendado / nombre del establecimiento <span class="req">*</span></label>'
+      + '<input class="inp" data-na="inmueble_arrendado" value="' + capEsc(pre.inmueble_arrendado || '') + '" placeholder="Ej: LOCAL 4, PLAZA NORTE" oninput="this.value=this.value.toUpperCase()" style="text-transform:uppercase"></div>'
+      + fg('Tipo de inmueble', null, false) + '<select class="sel" data-na="tipo_inmueble"><option value="">-- Seleccionar --</option>'
+      + TIPOS_INMUEBLE.map(function(x){ return '<option value="' + x.codigo + '">' + x.desc + '</option>'; }).join('') + '</select></div>'
+      + fg('Inicio del contrato', null, true) + inp('inicio', hoy(), 'date')
+      + fg('Termino del contrato (vacio = indefinido)', null, false) + inp('termino', '', 'date')
+      + fg('Renta mensual', null, true) + inp('renta', pre.renta_monto, 'number', '0.00')
+      + fg('Moneda de la renta', null, true) + mon('renta_moneda', pre.renta_moneda)
+      + tit('Perfil transaccional del arrendamiento')
+      + fg('Tipo de pago', null, true) + sel('ptx_arr_pago', PTX_ARR_PAGO, pre.ptx_arr_pago)
+      + fg('Numero de operaciones esperadas en el periodo', null, true) + sel('ptx_arr_numops', PTX_ARR_NUMOPS, pre.ptx_arr_numops)
+      + fg('Frecuencia esperada', null, true) + sel('ptx_arr_frec', PTX_FREC, pre.ptx_arr_frec)
+      + fg('Uso de efectivo', null, true) + sel('ptx_arr_efectivo', PTX_EFECTIVO, pre.ptx_arr_efectivo)
+      + fg('Origen de los recursos', null, true) + sel('ptx_arr_origen', PTX_ORIGEN, pre.ptx_arr_origen, ' onchange="ptxOtro(this,\'na-otro\')"')
+      + otro('ptx_arr_origen_otro', pre.ptx_arr_origen_otro, pre.ptx_arr_origen === 'OTRO');
+  }
+  cuerpo += tit('Las dos actividades')
+    + fg('Monto maximo mensual que estima operar (MXN)', null, true) + inp('ptx_monto_max_mensual', pre.ptx_monto_max_mensual || c.ptx_monto_max_mensual, 'number', '0.00')
+    + '<div class="fg" style="font-size:11px;color:var(--tx3);justify-content:flex-end">Es un solo monto para todo lo que opera el cliente: actualízalo si cambia con la nueva actividad.</div>';
+  var nueva = act === 'cv' ? 'la compraventa de inmueble (Fr. V)' : 'el arrendamiento (Fr. XV)';
+  document.getElementById('mo-actividad-t').textContent = 'Agregar ' + (act === 'cv' ? 'compraventa' : 'arrendamiento') + ' — ' + nombreCliente(c);
+  document.getElementById('mo-actividad-b').innerHTML =
+    '<div style="padding:16px 18px 0;font-size:13px;color:var(--tx2);line-height:1.6">El expediente #' + capEsc(nStr(c.num_cliente)) + ' es de '
+    + (act === 'cv' ? 'arrendamiento' : 'compraventa') + '. Se le agrega ' + nueva
+    + ': sus datos generales, documentos y personas relacionadas se conservan y aquí solo se captura lo propio de la nueva actividad. '
+    + 'El nivel de riesgo se recalcula con las dos actividades y el expediente toma el más alto.</div>'
+    + '<div class="fgrid">' + cuerpo + '</div>'
+    + '<div style="display:flex;justify-content:flex-end;gap:8px;padding:0 16px 16px">'
+    + '<button class="btn" onclick="cerrarMo(\'mo-actividad\')">Cancelar</button>'
+    + '<button class="btn btn-p" onclick="guardarActividadNueva(\'' + capEsc(c.id) + '\',\'' + act + '\')">Agregar ' + (act === 'cv' ? 'compraventa' : 'arrendamiento') + '</button></div>';
+  abrirMo('mo-actividad');
+}
+function guardarActividadNueva(idCli, act) {
+  var c = clientePorId(idCli);
+  if (!c || actividadAgregable(c) !== act) { toast('No se puede agregar la actividad a este expediente', 'w'); return; }
+  var v = {};
+  document.querySelectorAll('#mo-actividad-b [data-na]').forEach(function(el){ v[el.getAttribute('data-na')] = String(el.value || '').trim(); });
+  var falta = [], pide = function(k, etq){ if (!v[k]) falta.push(etq); };
+  var num = function(k){ return parseFloat(v[k]) || 0; }, up = function(x){ return String(x || '').toUpperCase(); };
+  var cambios;
+  if (act === 'cv') {
+    pide('nombre_fraccionamiento', 'fraccionamiento o descripción del inmueble');
+    if (!(num('precio') > 0)) falta.push('precio pactado');
+    pide('ptx_cv_pago', 'tipo de pago'); pide('ptx_cv_numops', 'número de operaciones'); pide('ptx_cv_moneda', 'moneda de pago');
+    pide('ptx_cv_contrapartes', 'contrapartes'); pide('ptx_cv_efectivo_mxn', 'monto en efectivo (0 si no habrá)'); pide('ptx_cv_origen', 'origen de los recursos');
+    if (v.ptx_cv_origen === 'OTRO') pide('ptx_cv_origen_otro', 'especificar el origen');
+  } else {
+    pide('inmueble_arrendado', 'inmueble arrendado'); pide('inicio', 'inicio del contrato');
+    if (!(num('renta') > 0)) falta.push('renta mensual');
+    pide('ptx_arr_pago', 'tipo de pago'); pide('ptx_arr_numops', 'número de operaciones'); pide('ptx_arr_frec', 'frecuencia');
+    pide('ptx_arr_efectivo', 'uso de efectivo'); pide('ptx_arr_origen', 'origen de los recursos');
+    if (v.ptx_arr_origen === 'OTRO') pide('ptx_arr_origen_otro', 'especificar el origen');
+  }
+  if (!(num('ptx_monto_max_mensual') > 0)) falta.push('monto máximo mensual');
+  if (falta.length) { toast('Falta capturar: ' + falta.join(', '), 'w'); return; }
+  if (act === 'cv') {
+    // Mismo candado que el alta: el efectivo declarado no puede llegar al limite del art. 32 fr. I.
+    var limEf = limiteEfectivoCv();
+    if (limEf && num('ptx_cv_efectivo_mxn') >= limEf) {
+      alert('El efectivo declarado (' + fmtMXN(num('ptx_cv_efectivo_mxn')) + ') alcanza o rebasa el limite legal de 8,025 UMA (' + fmtMXN(limEf)
+        + ') del articulo 32 de la LFPIORPI: esa operacion esta prohibida. Corrige el perfil transaccional.');
+      return;
+    }
+    var inm = { id: 'I1', fraccionamiento: up(v.nombre_fraccionamiento), lote: up(v.lote), precio: v.precio,
+                moneda_precio: v.moneda_precio === 'USD' ? 'USD' : 'MXN', alta: hoy() };
+    cambios = { nombre_fraccionamiento: inm.fraccionamiento, lote_inmueble: inm.lote, inmuebles_cv: [inm],
+      ptx_cv_pago: v.ptx_cv_pago, ptx_cv_numops: v.ptx_cv_numops, ptx_cv_moneda: v.ptx_cv_moneda, ptx_cv_contrapartes: v.ptx_cv_contrapartes,
+      ptx_cv_efectivo_mxn: v.ptx_cv_efectivo_mxn, ptx_cv_origen: v.ptx_cv_origen, ptx_cv_origen_otro: v.ptx_cv_origen === 'OTRO' ? up(v.ptx_cv_origen_otro) : '' };
+  } else {
+    if (v.termino && v.termino < v.inicio) { toast('El término del contrato no puede ser anterior a su inicio', 'w'); return; }
+    var ctr = { id: 'C1', identificador: 'CONTRATO PRINCIPAL', tipo_inmueble: v.tipo_inmueble || '', domicilio: up(v.inmueble_arrendado),
+                inicio: v.inicio, termino: v.termino || '', renta: v.renta, moneda: v.renta_moneda === 'USD' ? 'USD' : 'MXN' };
+    cambios = { inmueble_arrendado: ctr.domicilio, renta_monto: v.renta, renta_moneda: ctr.moneda, contratos_arr: [ctr],
+      ptx_arr_pago: v.ptx_arr_pago, ptx_arr_numops: v.ptx_arr_numops, ptx_arr_frec: v.ptx_arr_frec, ptx_arr_efectivo: v.ptx_arr_efectivo,
+      ptx_arr_origen: v.ptx_arr_origen, ptx_arr_origen_otro: v.ptx_arr_origen === 'OTRO' ? up(v.ptx_arr_origen_otro) : '' };
+  }
+  cambios.ptx_monto_max_mensual = v.ptx_monto_max_mensual;
+  cambios.actividad_extra = 'SI';
+  cambios.actividad_extra_alta = { actividad: act, fecha: hoy(), usuario: App.cuenta ? App.cuenta.username : '' };
+  var antes = JSON.parse(JSON.stringify(c)), c2 = JSON.parse(JSON.stringify(c));
+  asegurarPerfilOriginal(c2, antes);
+  Object.assign(c2, cambios);
+  // El perfil original de la actividad nueva es el que se declara ahora; el de
+  // la actividad que ya tenia no se toca.
+  var po = c2.perfil_tx_original;
+  if (po && po.campos) {
+    var decl = perfilTxDe(c2), propia = act === 'cv' ? /^ptx_cv_/ : /^(ptx_arr_|renta_)/;
+    Object.keys(decl).forEach(function(k){ if (propia.test(k)) po.campos[k] = decl[k]; });
+    po.actividad_extra = { actividad: act, fecha: hoy() };
+    // El monto maximo mensual es uno solo y se vuelve a declarar con las dos
+    // actividades: el perfil inicial (art. 23 Ter 1) se vigila contra el nuevo.
+    if (String(po.campos.ptx_monto_max_mensual || '') !== String(c2.ptx_monto_max_mensual || '')) {
+      po.actividad_extra.monto_max_anterior = po.campos.ptx_monto_max_mensual || '';
+      po.campos.ptx_monto_max_mensual = c2.ptx_monto_max_mensual;
+    }
+  }
+  aplicarRiesgo(c2, calcEBR(c2));
+  activarDDR(c2, antes);
+  // Si con la nueva actividad el nivel sube a Alto, el expediente pasa por la
+  // misma aprobacion que un alta o una edicion de riesgo alto.
+  var sube = c2.riesgo === 'Alto' && antes.riesgo !== 'Alto';
+  if (sube) {
+    if (!confirm('Con la nueva actividad el nivel de riesgo del cliente sube a ALTO.\n\nEl expediente pasa a validación: queda como PROSPECTO hasta que lo apruebe el administrador o el representante de cumplimiento.\n\n¿Continuar?')) return;
+    c2.estatus = 'Prospecto'; c2.aprobacion = 'Pendiente';
+    c2.motivo_aprobacion = 'Riesgo alto' + (c2.riesgo_motivo ? ': ' + c2.riesgo_motivo : '') + ' (al agregar ' + (act === 'cv' ? 'compraventa' : 'arrendamiento') + ')';
+  }
+  var nomAct = act === 'cv' ? TIPO_CLIENTE_FRAC.NO : TIPO_CLIENTE_FRAC.SI;
+  bitCtx({ accion: 'Actividad agregada al expediente', resumen: nomAct + ': ' + (act === 'cv' ? textoInmueble(cambios.inmuebles_cv[0]) : textoContrato(cambios.contratos_arr[0]))
+    + '. Riesgo ' + (antes.riesgo || '-') + ' → ' + (c2.riesgo || '-') });
+  pensador('Guardando la nueva actividad...');
+  spUpdate('PLD_Clientes', c.id, c2, function(res){
+    pensadorOff();
+    if (!res || res.error) { toast('No se pudo agregar la actividad al expediente', 'e'); return; }
+    Object.keys(c2).forEach(function(k){ c[k] = c2[k]; });
+    registrarHistorialRiesgo('Nueva actividad', antes, c2, { actividad_agregada: nomAct });
+    if (sube) { crearAlertaAprobacion(c2, { motivo: c2.motivo_aprobacion, scrMatches: [] }); correoEnValidacion(c2); }
+    cerrarMo('mo-actividad');
+    toast(sube ? 'Actividad agregada. El nivel subió a Alto: el expediente quedó en validación (PROSPECTO)'
+               : (act === 'cv' ? 'Compraventa agregada' : 'Arrendamiento agregado') + ' al expediente. Nivel de riesgo: ' + (c2.riesgo || '-'), sube ? 'w' : 's');
+    // Vuelve a donde se abrio: la captura de una operacion o la ficha.
+    if (document.getElementById('contrato_op') || document.getElementById('inmueble_op')) { refrescarContratosOp(); return; }
+    if (App.clienteActual && String(App.clienteActual.id) === String(c.id) && document.querySelector('.ficha-cuerpo')) {
+      App.clienteActual = c;
+      renderFicha(c);
+      var tab = document.getElementById(act === 'arr' ? 'ftab-ctr' : 'ftab-inm');
+      if (tab) tab.click();
+    }
+  });
+}
 function htmlArrendamiento(d) {
-  var esArr = (d.es_arrendamiento === 'SI');
-  var vis = esArr ? '' : 'display:none';
-  var visCV = esArr ? 'display:none' : '';
+  var esArr = (d.es_arrendamiento === 'SI'), dual = dosActividades(d);
+  var vis = (esArr || dual) ? '' : 'display:none';
+  var visCV = (esArr && !dual) ? 'display:none' : '';
   // El tipo de cliente decide la fraccion. El valor guardado sigue siendo
   // es_arrendamiento SI (arrendamiento, Fr. XV) o NO (compraventa de inmueble,
   // Fr. V). Cada rama pide lo suyo, y el perfil transaccional de mas abajo
   // tambien cambia con ella.
   return fg('Tipo de cliente',null,true)
-    +'<select class="sel" name="es_arrendamiento" onchange="toggleArrendamiento(this.value)">'
-    +(d.es_arrendamiento ? '' : '<option value="" selected>-- Seleccionar --</option>')
-    +'<option value="NO"'+(d.es_arrendamiento==='NO'?' selected':'')+'>'+TIPO_CLIENTE_FRAC.NO+'</option>'
-    +'<option value="SI"'+(esArr?' selected':'')+'>'+TIPO_CLIENTE_FRAC.SI+'</option>'
-    +'</select></div>'
+    // Con las dos actividades no hay nada que elegir: se muestran las dos y
+    // los campos de cada una. La otra actividad se agrega desde la ficha.
+    +(dual
+      ? '<input type="hidden" name="es_arrendamiento" value="'+(esArr?'SI':'NO')+'"><input type="hidden" name="actividad_extra" value="SI">'
+        +'<input class="inp" value="'+ACT_AMBAS+'" readonly>'
+        +'<span class="fhint">El expediente tiene las dos actividades: abajo van los datos de cada una.</span></div>'
+      : '<select class="sel" name="es_arrendamiento" onchange="toggleArrendamiento(this.value)">'
+        +(d.es_arrendamiento ? '' : '<option value="" selected>-- Seleccionar --</option>')
+        +'<option value="NO"'+(d.es_arrendamiento==='NO'?' selected':'')+'>'+TIPO_CLIENTE_FRAC.NO+'</option>'
+        +'<option value="SI"'+(esArr?' selected':'')+'>'+TIPO_CLIENTE_FRAC.SI+'</option>'
+        +'</select></div>')
     +'<div class="fg cv-campo" style="'+visCV+'"><label class="lbl">Fraccionamiento <span class="req">*</span></label>'
     +selectorFraccHtml(d.nombre_fraccionamiento, entidadDelExpediente(d), 'name="nombre_fraccionamiento"')
     +(fraccionamientosDe(entidadDelExpediente(d)).length ? '' : '<span class="fhint">Esta entidad aun no tiene fraccionamientos en el catalogo: se agregan en Configuracion &gt; Parametros del sistema.</span>')
@@ -9775,7 +10120,7 @@ function contratoPorOmision(c) {
            moneda: c.renta_moneda === 'USD' ? 'USD' : 'MXN', por_omision: true };
 }
 function contratosDe(c) {
-  if (!c || c.es_arrendamiento !== 'SI') return [];
+  if (!tieneArr(c)) return [];
   return (c.contratos_arr && c.contratos_arr.length) ? c.contratos_arr : [contratoPorOmision(c)];
 }
 function contratoPorTexto(c, t) {
@@ -9899,7 +10244,7 @@ function inmueblePorOmision(c) {
            lote: String(c.lote_inmueble || '').trim().toUpperCase(), alta: String(c.fecha_registro || hoy()).substring(0, 10), por_omision: true };
 }
 function inmueblesDe(c) {
-  if (!c || c.es_arrendamiento === 'SI') return [];
+  if (!tieneCv(c)) return [];
   return (c.inmuebles_cv && c.inmuebles_cv.length) ? c.inmuebles_cv : [inmueblePorOmision(c)];
 }
 function textoInmueble(k) {
@@ -9927,7 +10272,7 @@ function clientePorId(id) {
   (App.clientes || []).forEach(function(c){ if (!r && String(c.id) === String(id)) r = c; });
   return r;
 }
-function esPFConyugal(c) { return !!c && (c.tipo === 'PF_MEX' || c.tipo === 'PF_EXT') && c.es_arrendamiento !== 'SI'; }
+function esPFConyugal(c) { return !!c && (c.tipo === 'PF_MEX' || c.tipo === 'PF_EXT') && tieneCv(c); }
 function ligasConyugales(c) { return inmueblesDe(c).filter(function(k){ return k.conyugal && k.conyugal.id; }); }
 function nombreConyuge(L) { var o = L && clientePorId(L.id); return o ? nombreCliente(o) : ((L && L.nombre) || ''); }
 // Las operaciones de todas, más las que el cónyuge registró en un lote ligado,
@@ -10087,7 +10432,7 @@ function htmlLigaConyugal(c, k) {
   return '<div style="margin-top:4px"><button type="button" class="btn btn-xs" onclick="ofrecerConyuge(\'' + capEsc(c.id) + '\',\'' + capEsc(k.id) + '\')">Agregar cónyuge cotitular</button></div>';
 }
 function htmlRegimenConyugal(d) {
-  var visCV = d.es_arrendamiento === 'SI' ? 'display:none' : '';
+  var visCV = tieneCv(d) ? '' : 'display:none';
   return '<div class="fg cv-campo" style="' + visCV + '"><label class="lbl">Compra en régimen conyugal</label>'
     + '<select class="sel" name="regimen_conyugal"><option value="NO">No</option>'
     + '<option value="SI"' + (d.regimen_conyugal === 'SI' ? ' selected' : '') + '>Sí: el cónyuge también es titular del inmueble</option></select>'
@@ -10270,7 +10615,8 @@ function ptxOtro(sel, cls) {
 }
 
 function htmlPerfilTx(d) {
-  var esArr = (d.es_arrendamiento === 'SI');
+  var esArr = (d.es_arrendamiento === 'SI'), dual = dosActividades(d);
+  var titAct = function(k){ return dual ? '<div class="fg full" style="font-size:12px;font-weight:700;color:var(--tx2);text-transform:uppercase;letter-spacing:.04em">' + ACT_NOMBRE[k] + '</div>' : ''; };
   var sel = function(name, cat, v, extra) {
     var h = '<select class="sel" name="' + name + '"' + (extra || '') + '><option value=""' + (!v ? ' selected' : '') + '>-- Seleccionar --</option>';
     cat.forEach(function(o){ h += '<option value="' + o[0] + '"' + (v === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; });
@@ -10284,7 +10630,7 @@ function htmlPerfilTx(d) {
       + '<input class="inp" name="' + name + '" value="' + capEsc(v || '') + '" oninput="this.value=this.value.toUpperCase()" style="text-transform:uppercase"></div>';
   };
 
-  var arr = '<div class="fgrid ptx-arr" style="' + (esArr ? '' : 'display:none') + '">'
+  var arr = '<div class="fgrid ptx-arr" style="' + (esArr || dual ? '' : 'display:none') + '">' + titAct('arr')
     + fg('Tipo de pago', null, true) + sel('ptx_arr_pago', PTX_ARR_PAGO, d.ptx_arr_pago)
     + fg('Numero de operaciones esperadas en el periodo', null, true) + sel('ptx_arr_numops', PTX_ARR_NUMOPS, d.ptx_arr_numops)
     + fg('Frecuencia esperada', null, true) + sel('ptx_arr_frec', PTX_FREC, d.ptx_arr_frec)
@@ -10299,7 +10645,7 @@ function htmlPerfilTx(d) {
     + otro('ptx_arr_origen_otro', d.ptx_arr_origen_otro, 'ptx-arr-otro', d.ptx_arr_origen === 'OTRO' ? '' : 'display:none')
     + '</div>';
 
-  var cv = '<div class="fgrid ptx-cv" style="' + (esArr ? 'display:none' : '') + '">'
+  var cv = '<div class="fgrid ptx-cv" style="' + (esArr && !dual ? 'display:none' : '') + '">' + titAct('cv')
     + fg('Tipo de pago', null, true) + sel('ptx_cv_pago', PTX_CV_PAGO, d.ptx_cv_pago)
     + fg('Numero de operaciones', null, true) + sel('ptx_cv_numops', PTX_CV_NUMOPS, d.ptx_cv_numops)
     + fg('Moneda de pago', null, true) + sel('ptx_cv_moneda', PTX_MONEDA, d.ptx_cv_moneda)
@@ -10333,23 +10679,25 @@ function htmlPerfilTx(d) {
   return '<div class="card"><div class="card-h"><span class="card-t">Perfil transaccional</span>'
     + '<span style="font-size:12px;color:var(--tx3)">Lo que el cliente declara sobre como va a operar</span></div>'
     + '<div class="card-b" style="padding-bottom:0"><div style="font-size:12px;color:var(--tx3);margin-bottom:8px;line-height:1.5">'
-    + 'Las preguntas cambian segun el "Tipo de cliente" elegido en Datos generales.</div></div>'
+    + (dual ? 'El expediente tiene las dos actividades: se declara el perfil de cada una. Lo del final aplica a las dos.'
+           : 'Las preguntas cambian segun el "Tipo de cliente" elegido en Datos generales.') + '</div></div>'
     + arr + cv + razon + '</div>';
 }
 
 // Pestana "Perfil transaccional" de la ficha: la decision de arrendamiento, el
 // inmueble y las seis respuestas de la variante que aplique.
 function renderPerfilTx(c) {
-  var esArr = (c.es_arrendamiento === 'SI');
+  var conArr = tieneArr(c), conCv = tieneCv(c), dual = dosActividades(c);
   var cab = fgHtml(
-    fcHtml('Tipo de cliente', esArr ? TIPO_CLIENTE_FRAC.SI : TIPO_CLIENTE_FRAC.NO)
-    + (esArr
-        ? fcHtml('Inmueble arrendado', capEsc(c.inmueble_arrendado))
-        : fcHtml('Inmuebles', inmueblesDe(c).map(function(k){ return capEsc(textoInmueble(k)); }).join('<br>')))
+    fcHtml('Tipo de cliente', textoActividades(c))
+    + (conArr ? (dual
+        ? fcHtml('Contratos de arrendamiento', contratosDe(c).map(function(k){ return capEsc(textoContrato(k)); }).join('<br>'))
+        : fcHtml('Inmueble arrendado', capEsc(c.inmueble_arrendado))) : '')
+    + (conCv ? fcHtml('Inmuebles', inmueblesDe(c).map(function(k){ return capEsc(textoInmueble(k)); }).join('<br>')) : '')
   );
-  var vacio = esArr
-    ? !(c.ptx_arr_pago || c.ptx_arr_numops || c.ptx_arr_frec || c.renta_monto || c.ptx_arr_efectivo || c.ptx_arr_origen)
-    : !(c.ptx_cv_pago || c.ptx_cv_numops || c.ptx_cv_efectivo_mxn || c.ptx_cv_origen || c.ptx_cv_moneda || c.ptx_cv_contrapartes);
+  var vacioArr = !(c.ptx_arr_pago || c.ptx_arr_numops || c.ptx_arr_frec || c.renta_monto || c.ptx_arr_efectivo || c.ptx_arr_origen);
+  var vacioCv = !(c.ptx_cv_pago || c.ptx_cv_numops || c.ptx_cv_efectivo_mxn || c.ptx_cv_origen || c.ptx_cv_moneda || c.ptx_cv_contrapartes);
+  var vacio = (conArr && vacioArr) || (conCv && vacioCv);
   var aviso = vacio
     ? '<div style="margin:0 0 10px;padding:8px 10px;border-left:3px solid var(--am);font-size:12px;color:var(--tx2)">Este expediente no tiene perfil transaccional capturado. Se llena al editar el expediente, en la seccion del final.</div>'
     : '';
@@ -10360,7 +10708,7 @@ function renderPerfilTx(c) {
   var ult = c.perfil_operado_ult;
   var notaUlt = ult ? '<div style="font-size:12px;color:var(--tx3);margin-top:6px">Ultimo operado guardado en revaloracion: ciclo ' + capEsc(ult.ciclo || '')
     + ', ' + ult.n + ' operaciones del ' + capEsc(ult.desde || '') + ' al ' + capEsc(ult.hasta || '') + '.</div>' : '';
-  return aviso + cab
+  return aviso + cab + notaActividadExtra(c)
     + '<div class="sec-hdr" style="margin-top:14px">Perfil transaccional: declarado y operado</div>'
     + '<div style="font-size:12px;color:var(--tx3);margin-bottom:8px;line-height:1.5">' + notaOrig
     + ' El operado se calcula al momento con las operaciones de los ultimos seis meses; en amarillo, lo que se aparta del declarado vigente.</div>'
@@ -11390,7 +11738,7 @@ function validarCliente(frm, datos, tipo) {
 
   // Compraventa: el fraccionamiento es obligatorio. Con "Otro", la descripcion
   // del inmueble tambien (el aviso generico solo ve que el selector tiene valor).
-  if (datos.es_arrendamiento === 'NO' && !String(datos.nombre_fraccionamiento || '').trim()) {
+  if ((datos.es_arrendamiento === 'NO' || dosActividades(datos)) && !String(datos.nombre_fraccionamiento || '').trim()) {
     var inpFr = frm.querySelector('[name="nombre_fraccionamiento"]');
     var selFr = inpFr ? inpFr.parentNode.querySelector('select') : null;
     if (selFr && selFr.value === FRACC_OTRO) faltaAparte('Descripcion del inmueble (Fraccionamiento: Otro)', ['nombre_fraccionamiento']);
@@ -11399,7 +11747,7 @@ function validarCliente(frm, datos, tipo) {
   // El efectivo de una compraventa de inmueble no puede llegar a 8,025 UMA
   // (articulo 32 fr. I de la LFPIORPI: "igual o superior"): un perfil que lo
   // declara describe una operacion prohibida y no se acepta.
-  if (datos.es_arrendamiento !== 'SI') {
+  if (tieneCv(datos)) {
     var efDecl = parseFloat(datos.ptx_cv_efectivo_mxn) || 0;
     var limEf = (Number(CFG_UMA.DIARIA) || 0) * (Number(CFG_UMA.UMBRAL_INM) || 8025);
     if (limEf && efDecl >= limEf)
@@ -11480,7 +11828,23 @@ function ofrecerNuevoInmueble(datos, dup) {
     }
     return;
   }
-  if (datos.es_arrendamiento === 'SI') { alert(_msgDupRFC(datos.rfc, dup)); return; }
+  // El expediente existente no tiene la actividad del alta: en lugar de
+  // duplicarlo se ofrece agregarsela, con lo ya capturado.
+  var actAlta = datos.es_arrendamiento === 'SI' ? 'arr' : 'cv';
+  if (!(actAlta === 'arr' ? tieneArr(dup) : tieneCv(dup))) {
+    if (actividadAgregable(dup) !== actAlta) {
+      alert(_msgDupRFC(datos.rfc, dup) + '\n\nEse expediente es de ' + (actAlta === 'arr' ? 'compraventa' : 'arrendamiento')
+        + ' y por ahora no se le puede agregar la otra actividad (está en validación, bloqueado o dado de baja).');
+      return;
+    }
+    if (!confirm(_msgDupRFC(datos.rfc, dup) + '\n\nEse expediente es de ' + (actAlta === 'arr' ? 'compraventa' : 'arrendamiento')
+        + '. ¿Abrirlo para agregarle ' + (actAlta === 'arr' ? 'el arrendamiento' : 'la compraventa') + ' con lo que capturaste?')) return;
+    if (!(App.clientes || []).some(function(x){ return String(x.id) === String(dup.id); })) App.clientes.push(dup);
+    abrirFicha(dup.id);
+    abrirAgregarActividad(dup.id, actAlta, datos);
+    return;
+  }
+  if (actAlta === 'arr') { alert(_msgDupRFC(datos.rfc, dup)); return; }
   var conInm = !!String(datos.nombre_fraccionamiento || '').trim();
   var inm = inmueblePorOmision(datos);
   if (!confirm(_msgDupRFC(datos.rfc, dup) + '\n\n¿Abrir su expediente para agregar '
@@ -11570,7 +11934,7 @@ function submitCliente(tipo, idEx) {
   if (_orig) {
     ['scr_resoluciones','pep_origen','pep_confirmado_por','pep_confirmado_fecha','bloqueo_scr',
      'ciclo_ult_revaluacion','fecha_ult_revaluacion','reval_obs','curp_qr_url','curp_folio','curp_constancia_fecha','id_cif','rfc_qr_url',
-     'perfil_tx_original','perfil_operado_ult','perfil_tx_actualizado','ddr','contratos_arr','inmuebles_cv','aprobado_por','aprobado_cargo','fecha_aprobacion'
+     'perfil_tx_original','perfil_operado_ult','perfil_tx_actualizado','ddr','contratos_arr','inmuebles_cv','actividad_extra','actividad_extra_alta','aprobado_por','aprobado_cargo','fecha_aprobacion'
     ].forEach(function(k){
       if ((datos[k] === undefined || datos[k] === '') && _orig[k] !== undefined) datos[k] = _orig[k];
     });
@@ -11609,14 +11973,14 @@ function submitCliente(tipo, idEx) {
   aplicarRiesgo(datos, calcEBR(datos));
   activarDDR(datos, _orig);
   // Arrendamiento: el expediente nace con un contrato tomado de su perfil.
-  if (datos.es_arrendamiento === 'SI' && !(datos.contratos_arr && datos.contratos_arr.length)) {
+  if (tieneArr(datos) && !(datos.contratos_arr && datos.contratos_arr.length)) {
     var ctr0 = contratoPorOmision(datos); delete ctr0.por_omision;
     datos.contratos_arr = [ctr0];
   }
   // Compraventa: el expediente nace con el inmueble del alta; despues los
   // inmuebles se administran en la pestana Inmuebles de la ficha.
   // Los campos del alta reflejan siempre el primer inmueble.
-  if (datos.es_arrendamiento !== 'SI') {
+  if (tieneCv(datos)) {
     var inm0 = inmueblePorOmision(datos); delete inm0.por_omision;
     if (!(datos.inmuebles_cv && datos.inmuebles_cv.length)) datos.inmuebles_cv = [inm0];
     else if (String(datos.nombre_fraccionamiento || '').trim()) {
@@ -11868,6 +12232,9 @@ function fichaLateralHtml(c) {
         : conPuntos ? fichaBarra('Cliente', c.puntaje_ebr_cliente) + fichaBarra('Operacion', c.puntaje_ebr_tx)
         : '<div class="fl-nota">Puntaje EBR: ' + capEsc(c.puntaje_ebr || 0) + ' pts</div>')
     + '<div class="fl-filas">'
+    + (c.riesgo_actividades && c.riesgo_actividades.arr
+        ? fichaFila('Arrendamiento', capEsc(c.riesgo_actividades.arr.nivel || '')) + fichaFila('Compraventa', capEsc(c.riesgo_actividades.cv.nivel || ''))
+        : '')
     + fichaFila('Ultima revaloracion', c.fecha_ult_revaluacion ? capEsc(String(c.fecha_ult_revaluacion).substring(0, 10)) : 'Sin revalorar')
     + fichaFila('Diligencia reforzada', fichaTextoDDR(c))
     + fichaFila('Estatus PEP', capEsc(c.estatus_pep || ''))
@@ -11898,8 +12265,9 @@ function fichaLateralHtml(c) {
 }
 function fichaKpisHtml(c) {
   var dAlta = fichaDiasDesde(c.fecha_alta), dRev = fichaDiasDesde(c.fecha_ult_revaluacion);
-  var arr = c.es_arrendamiento === 'SI';
-  var lista = arr ? c.contratos_arr : c.inmuebles_cv, n = Array.isArray(lista) ? lista.length : 0;
+  var arr = c.es_arrendamiento === 'SI', dual = dosActividades(c);
+  var nDe = function(l){ return Array.isArray(l) ? l.length : 0; };
+  var n = dual ? nDe(c.inmuebles_cv) + nDe(c.contratos_arr) : nDe(arr ? c.contratos_arr : c.inmuebles_cv);
   var colR = c.riesgo === 'Alto' ? 'rj' : c.riesgo === 'Medio' ? 'am' : 'vd';
   var notaR = c.riesgo_modelo === 'reglas' ? 'Modelo por reglas'
     : (c.puntaje_ebr_cliente !== undefined && c.puntaje_ebr_cliente !== '') ? 'Cliente ' + c.puntaje_ebr_cliente + ', operacion ' + (c.puntaje_ebr_tx || 0)
@@ -11907,7 +12275,8 @@ function fichaKpisHtml(c) {
   return '<div class="kpis ficha-kpis">'
     + dashKpi('az', 'Antiguedad', dAlta === null ? '-' : dAlta, c.fecha_alta ? 'Dias desde el alta, ' + capEsc(String(c.fecha_alta).substring(0, 10)) : 'Sin fecha de alta', '')
     + dashKpi(colR, 'Nivel de riesgo', capEsc(c.riesgo || '-'), capEsc(notaR), '')
-    + dashKpi('mo', arr ? 'Contratos' : 'Inmuebles', n, arr ? 'De arrendamiento' : 'De compraventa', '')
+    + dashKpi('mo', dual ? 'Inmuebles y contratos' : arr ? 'Contratos' : 'Inmuebles', n,
+        dual ? nDe(c.inmuebles_cv) + ' de compraventa, ' + nDe(c.contratos_arr) + ' de arrendamiento' : arr ? 'De arrendamiento' : 'De compraventa', '')
     + dashKpi('gr', 'Ultima revaloracion', dRev === null ? '-' : dRev, c.fecha_ult_revaluacion ? 'Dias desde el ' + capEsc(String(c.fecha_ult_revaluacion).substring(0, 10)) : 'Sin revalorar', '')
     + '</div>';
 }
@@ -11943,11 +12312,14 @@ function renderFicha(c) {
     +(c.riesgo_modelo === 'reglas'
         ? '<div style="margin-top:8px;max-width:900px">'+htmlReglasRiesgo(c.riesgo_reglas, c.riesgo_agravantes, c.riesgo_subio, cfgReglas().umbral_agravantes)+'</div>'
         : '')
+    +(c.riesgo_actividades && c.riesgo_actividades.arr
+        ? '<div style="margin-top:8px;max-width:900px">'+htmlActividadesRiesgo(c.riesgo_actividades)+'</div>'
+        : '')
     +(obsRevalVigente(c)
         ? '<div style="font-size:12px;color:var(--tx3);margin-top:6px;max-width:900px">'
-          +(c.reval_obs.sin_pagos
-              ? 'El nivel incluye la desviación de la revaloración de '+capEsc(nombreCicloReval(c.reval_obs.ciclo))+': no hubo pagos en la ventana con contrato vigente.'
-              : 'El nivel toma el perfil transaccional operado en la revaloración de '+capEsc(nombreCicloReval(c.reval_obs.ciclo))+', no el declarado.')
+          +(obsRevalVigente(c).sin_pagos
+              ? 'El nivel incluye la desviación de la revaloración de '+capEsc(nombreCicloReval(obsRevalVigente(c).ciclo))+': no hubo pagos en la ventana con contrato vigente.'
+              : 'El nivel toma el perfil transaccional operado en la revaloración de '+capEsc(nombreCicloReval(obsRevalVigente(c).ciclo))+', no el declarado.')
           +' Vale hasta la siguiente revaloración.</div>'
         : '')
     +'</div>'
@@ -11955,6 +12327,7 @@ function renderFicha(c) {
     +(c.aprobacion==='Pendiente'
        ? '<span class="pill p-am" title="En validación">🔒 En validación — pendiente de aprobación</span>'
        : '<button class="btn btn-p" onclick="iniciarForm(\''+c.tipo+'\',App.clienteActual)">Editar</button>')
+    +btnAgregarActividad(c)
     +'<button class="btn" style="color:var(--rj);border-color:var(--rj)" title="Sospecha, hechos o indicios: aviso dentro de 24 horas" onclick="nuevoAviso24hForm(\''+c.id+'\')">Aviso de 24 horas</button>'
     +'<button class="btn" onclick="pgClientes()">Volver</button>'
     +'</div></div>'
@@ -11972,7 +12345,7 @@ function renderFicha(c) {
     +(tieneAcceso('avisos') ? '<div class="ftab" onclick="fichaTab(this,\'fd-avs\');renderAvisosCliente()">Avisos</div>' : '')
     +'<div class="ftab" onclick="fichaTab(this,\'fd-ptx\');cargarOperadoFicha()">Perfil transaccional</div>'
     +'<div class="ftab" onclick="fichaTab(this,\'fd-scr\')">Screening</div>'
-    +(c.es_arrendamiento==='SI' ? '<div class="ftab" onclick="fichaTab(this,\'fd-ctr\');renderContratos()">Contratos</div>' : '<div class="ftab" id="ftab-inm" onclick="fichaTab(this,\'fd-inm\');renderInmuebles()">Inmuebles</div>')
+    +(tieneArr(c) ? '<div class="ftab" id="ftab-ctr" onclick="fichaTab(this,\'fd-ctr\');renderContratos()">Contratos</div>' : '')+(tieneCv(c) ? '<div class="ftab" id="ftab-inm" onclick="fichaTab(this,\'fd-inm\');renderInmuebles()">Inmuebles</div>' : '')
     +'<div class="ftab" onclick="fichaTab(this,\'fd-hist\');renderHistorialRiesgo(App.clienteActual)">Historial de riesgo</div>'
     +(App.rol === 'admin' ? '<div class="ftab" onclick="fichaTab(this,\'fd-bit\');renderBitacoraCliente(App.clienteActual)">Bitacora</div>' : '')
     +((estadoDDR(c).aplica || c.ddr) ? '<div class="ftab" onclick="fichaTab(this,\'fd-ddr\');renderDDR()">Debida diligencia reforzada</div>' : '')
@@ -12974,7 +13347,8 @@ function fccSecciones(c) {
     ptx_cv_contrapartes: PTX_CONTRAPARTES, ptx_cv_origen: PTX_ORIGEN, ptx_inst_alto: INST_ALTO, canal_operacion: CANALES_OPERACION,
     razon_opera_mx: RAZON_OPERA_MX, renta_moneda: [['MXN', 'MXN - Pesos'], ['USD', 'USD - Dolares'], ['OTRA', 'Otra divisa']] };
   var editables = { ptx_arr_origen: 1, ptx_cv_origen: 1, razon_opera_mx: 1, canal_operacion: 1 };   // Otro o intermediario llevan su detalle
-  (esArr ? FILAS_PTX_ARR : FILAS_PTX_CV).forEach(function(f){
+  filasPerfilTx(c).forEach(function(f){
+    if (!f[0]) { ptx.push({ sub: fccAcentos(f[1]) }); return; }   // titulo de cada actividad
     var v = fmtCampoPtx(f[0], c);
     if (!v && f[0] === 'razon_opera_mx' && c.tipo !== 'PF_EXT') return;   // solo aplica a extranjeros; en ellos se imprime aunque este vacia
     var it = { l: fccAcentos(f[1]), v: v === '-' ? '' : v };
@@ -17649,8 +18023,9 @@ function refrescarContratosOp() {
   var c = null; (App.clientes || []).forEach(function(x){ if (String(x.id) === String(cs.value)) c = x; });
   var previo = sel.value || sel.getAttribute('data-sel') || '';
   var lista = contratosDe(c);
+  hintActividadOp(sel, c, 'arr');
   sel.innerHTML = !c ? '<option value="">-- Selecciona primero el cliente --</option>'
-    : !lista.length ? '<option value="">El cliente no es de arrendamiento</option>'
+    : !lista.length ? '<option value="">El expediente del cliente no tiene arrendamiento</option>'
     : '<option value="">-- Seleccionar --</option>' + lista.map(function(k){ return '<option value="' + capEsc(k.id) + '"' + (String(k.id) === String(previo) ? ' selected' : '') + '>' + capEsc(textoContrato(k)) + '</option>'; }).join('');
 }
 // Con 10 - Transferencia Internacional el pais de procedencia es obligatorio.
@@ -17666,9 +18041,10 @@ function refrescarInmueblesOp() {
   var c = null; (App.clientes || []).forEach(function(x){ if (String(x.id) === String(cs.value)) c = x; });
   var previo = sel.value || sel.getAttribute('data-sel') || '';
   var lista = inmueblesDe(c);
+  hintActividadOp(sel, c, 'cv');
   if (lista.length === 1 && !previo) previo = lista[0].id;
   sel.innerHTML = !c ? '<option value="">-- Selecciona primero el cliente --</option>'
-    : !lista.length ? '<option value="">El cliente es de arrendamiento</option>'
+    : !lista.length ? '<option value="">El expediente del cliente no tiene compraventa</option>'
     : '<option value="">-- Seleccionar --</option>' + lista.map(function(k){ return '<option value="' + capEsc(k.id) + '"' + (String(k.id) === String(previo) ? ' selected' : '') + '>' + capEsc(textoInmueble(k)) + '</option>'; }).join('');
 }
 document.addEventListener('change', function(ev){ if (ev.target && ev.target.name === 'id_cliente_ref_op') refrescarContratosOp(); });
@@ -19060,7 +19436,7 @@ function verificarPerfilTransaccional(idCli, nomCli, numCli, fechaOp, cb) {
     });
     if (!ops.length) { if (cb) cb(); return; }
 
-    var totalMes = 0, efectivoMes = 0, hayEstimado = false;
+    var totalMes = 0, totalMesAri = 0, efectivoMes = 0, hayEstimado = false;
     ops.forEach(function(o){
       var m;
       if (o.monto_mxn !== undefined && o.monto_mxn !== null && o.monto_mxn !== '') {
@@ -19073,6 +19449,7 @@ function verificarPerfilTransaccional(idCli, nomCli, numCli, fechaOp, cb) {
         if (cv.estimado) hayEstimado = true;
       }
       totalMes += m;
+      if ((o.fraccion || 'INM') === 'ARI') totalMesAri += m;
       if (String(o.instrumento_monetario) === '1') efectivoMes += m;   // 1 = Efectivo
     });
     var numOps = ops.length;
@@ -19095,14 +19472,16 @@ function verificarPerfilTransaccional(idCli, nomCli, numCli, fechaOp, cb) {
 
     // (c) Desviación sobre la renta — solo clientes de arrendamiento con renta definida
     var rentaMXN = 0, limite = 0;
-    if (cli && cli.es_arrendamiento === 'SI' && parseFloat(cli.renta_monto) > 0) {
+    if (cli && tieneArr(cli) && parseFloat(cli.renta_monto) > 0) {
       var convRenta = montoAMXN(cli.renta_monto, (cli.renta_moneda === 'USD' ? '2' : '1'), fechaOp);
       rentaMXN = convRenta.mxn;
       if (convRenta.estimado) hayEstimado = true;
       var pct = pctDesviacionDe(cli);
       limite = rentaMXN * (1 + pct/100);
-      if (totalMes > limite)
-        motivos.push('Total del mes $' + Math.round(totalMes).toLocaleString('es-MX')
+      // Con dos actividades, contra la renta solo cuentan los pagos de arrendamiento.
+      var totalRenta = dosActividades(cli) ? totalMesAri : totalMes;
+      if (totalRenta > limite)
+        motivos.push((dosActividades(cli) ? 'Arrendamiento del mes $' : 'Total del mes $') + Math.round(totalRenta).toLocaleString('es-MX')
           + ' supera la renta esperada de $' + Math.round(rentaMXN).toLocaleString('es-MX')
           + ' +' + pct + '% (limite $' + Math.round(limite).toLocaleString('es-MX') + ')');
     }
@@ -22697,7 +23076,7 @@ function scrLanzarBusquedaCliente() {
 // dia mientras la app esta abierta (scrMasivoDiario) y a pedido desde aqui.
 // No duplica alertas (alertarCoincidenciasCliente) y el historial guarda
 // solo las coincidencias nuevas.
-function clientesMasivo(lista) { return (lista || []).filter(function(c){ return c && c.es_arrendamiento === 'SI'; }); }
+function clientesMasivo(lista) { return (lista || []).filter(function(c){ return tieneArr(c); }); }
 
 function scrVistaMasivo() {
   document.querySelectorAll('#sb-ct .sb-item').forEach(function(e){ e.classList.remove('on'); });
@@ -22928,7 +23307,7 @@ function esOpDelCliente(o, c) {
 // del cliente, sin devueltos ni rechazados. Un pago sin contrato cuenta para
 // el contrato unico del cliente.
 function rentasSinPago(c, ops, h) {
-  if (!c || c.es_arrendamiento !== 'SI' || (c.estatus || 'Activo') !== 'Activo') return [];
+  if (!tieneArr(c) || (c.estatus || 'Activo') !== 'Activo') return [];
   var frec = MESES_FREC_RENTA[c.ptx_arr_frec] ? c.ptx_arr_frec : 'MENSUAL';
   var ctrs = contratosDe(c), tol = diasToleranciaRenta(), out = [];
   ctrs.forEach(function(k){
@@ -22984,7 +23363,7 @@ function revisarRentasSinPago(forzar, cb) {
     var item = (cfg || []).filter(function(x){ return x.clave === RENTA_DIARIO_KEY; })[0] || null;
     var fechas = JSON.parse(JSON.stringify((item && item.fechas) || {})), h = hoy();
     spGet('PLD_Clientes', function(todos){
-      var cl = filtrarPermitidas(todos || []).filter(function(c){ return c.es_arrendamiento === 'SI' && (c.estatus || 'Activo') === 'Activo'; });
+      var cl = filtrarPermitidas(todos || []).filter(function(c){ return tieneArr(c) && (c.estatus || 'Activo') === 'Activo'; });
       var ent = function(c){ return c.entidad_id || 'SIN_ENTIDAD'; };
       var pend = [];
       cl.forEach(function(c){ var e = ent(c); if ((forzar === true || fechas[e] !== h) && pend.indexOf(e) < 0) pend.push(e); });
