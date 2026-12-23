@@ -2827,30 +2827,66 @@ function alternarApariencia() {
 }
 // El cajon de la barra lateral solo existe en movil; en escritorio la barra
 // siempre esta a la vista y este boton ni se muestra.
-var _versionRef = null, _versionUltima = 0;
+var _versionRef = null, _versionUltima = 0, _versionBase = null, _versionVista = {};
+// Huella del contenido de la pagina (longitud y dos sumas): dice si dos copias de la
+// aplicacion son la misma, sin depender de la fecha en que se publico el sitio.
+function huellaTexto(t) {
+  var a = 5381, b = 0, i = t.length, c;
+  while (i--) { c = t.charCodeAt(i); a = (Math.imul(a, 33) ^ c) | 0; b = (Math.imul(b, 31) + c) | 0; }
+  return t.length + ':' + (a >>> 0).toString(16) + ':' + (b >>> 0).toString(16);
+}
+function marcaVersion(r) {
+  var e = r.headers.get('ETag') || r.headers.get('Last-Modified') || '';
+  return e.replace(/^W\//, '');
+}
+// La copia que el navegador tiene guardada al cargar es la que se esta ejecutando:
+// se lee una sola vez y se conserva su marca y su huella.
+function versionCargada() {
+  if (_versionBase) return _versionBase;
+  _versionBase = fetch(location.pathname, { cache: 'force-cache' }).then(function(r) {
+    if (!r.ok) return null;
+    var m = marcaVersion(r);
+    return r.text().then(function(t){ return { marca: m, huella: huellaTexto(t) }; });
+  }).catch(function(){ return null; }).then(function(b) {
+    if (!b) _versionBase = null;   // sin copia: se intenta de nuevo en la siguiente revision
+    return b;
+  });
+  return _versionBase;
+}
 function comprobarVersion(forzar) {
   if (!window.fetch) return;
   var ahora = Date.now();
   if (!forzar && ahora - _versionUltima < 5 * 60 * 1000) return;
   _versionUltima = ahora;
   var ruta = location.pathname;
-  var marca = function(r) {
-    var e = r.headers.get('ETag') || r.headers.get('Last-Modified') || '';
-    return e.replace(/^W\//, '');
-  };
+  var base = versionCargada();
   fetch(ruta, { method: 'HEAD', cache: 'no-store' }).then(function(r) {
     if (!r.ok) return;
-    var publicada = marca(r);
+    var publicada = marcaVersion(r);
     if (!publicada) return;
-    // La copia en cache es la que se esta ejecutando; si el navegador no la
-    // entrega, se usa como referencia la primera marca vista en esta sesion.
-    return fetch(ruta, { cache: 'only-if-cached', mode: 'same-origin' })
-      .then(function(rc){ return rc.ok ? marca(rc) : ''; }, function(){ return ''; })
-      .then(function(cargada) {
-        if (_versionRef === null) _versionRef = cargada || publicada;
-        var ref = cargada || _versionRef;
-        if (publicada !== ref) mostrarAvisoVersion();
+    return base.then(function(b) {
+      if (!b) {
+        // Sin la copia cargada no hay con que comparar el contenido: se usa como
+        // referencia la primera marca vista en esta sesion.
+        if (_versionRef === null) _versionRef = publicada;
+        if (publicada !== _versionRef) mostrarAvisoVersion();
+        return;
+      }
+      if (publicada === b.marca || _versionVista[publicada] === 'igual') return;
+      if (_versionVista[publicada] === 'distinta') { mostrarAvisoVersion(); return; }
+      // La marca cambia con cada publicacion del sitio, tambien cuando solo se guardo
+      // el tipo de cambio del dia y la aplicacion es la misma. Antes de avisar se
+      // descarga la pagina publicada y se compara con la cargada.
+      return fetch(ruta, { cache: 'no-store' }).then(function(rp) {
+        if (!rp.ok) return;
+        var m = marcaVersion(rp) || publicada;
+        return rp.text().then(function(t) {
+          var igual = huellaTexto(t) === b.huella;
+          _versionVista[m] = igual ? 'igual' : 'distinta';
+          if (!igual) mostrarAvisoVersion();
+        });
       });
+    });
   }).catch(function(){ /* sin red: no se avisa nada */ });
 }
 function mostrarAvisoVersion() {
