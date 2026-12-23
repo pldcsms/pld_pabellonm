@@ -3038,27 +3038,151 @@ function giroPMLabel(cod) {
   return cod;
 }
 function fg(lbl,name,req){return '<div class="fg'+(req?' req-field':'')+'"><label class="lbl">'+lbl+(req?'<span class="req">*</span>':'')+' <span style="font-size:10px;font-weight:400;color:var(--tx3);text-transform:none"></span></label>';}
+// ── Fechas en DD/MM/AAAA (23 dic 2026) ──
+// En pantalla, en la captura, en los PDF, los Excel y los correos las fechas
+// van como DD/MM/AAAA, igual que el acuse del SAT. Por dentro no cambia nada:
+// operaciones, contratos y avisos guardan AAAA-MM-DD, el expediente guarda
+// DD-MM-AAAA y el XML del aviso lleva AAAAMMDD (fechaXML). La revaloracion
+// conserva su fecha en texto ("1 de abril de 2026"), por decision del usuario.
+//  - Lo que se muestra: vigilarFechas() reescribe las fechas de todo texto
+//    que entra a la pagina; no hace falta dar formato en cada pantalla.
+//  - Lo que no pasa por la pagina (PDF, Excel, correo, alert y confirm) usa
+//    fmtFechasTxt.
+//  - Lo que se captura: campoFecha() + valorCampo(), que devuelve la fecha en
+//    el formato en que se guarda.
+function fechaPartes(v) {
+  var s = String(v === null || v === undefined ? '' : v).trim(), m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) m = [0, m[3], m[2], m[1]];
+  else m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+  if (!m) return null;
+  var d = +m[1], mes = +m[2], a = +m[3], f = new Date(a, mes - 1, d);
+  if (a < 1800 || f.getFullYear() !== a || f.getMonth() !== mes - 1 || f.getDate() !== d) return null;
+  return { d: pad(d), m: pad(mes), a: String(a) };
+}
+// Una fecha exacta (AAAA-MM-DD, con o sin hora, o DD-MM-AAAA) como DD/MM/AAAA.
+// Lo que no es una fecha se devuelve igual.
+function fmtFecha(v) {
+  if (v === null || v === undefined) return '';
+  var s = String(v).trim(), h = s.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2})?(?:\.\d+)?Z?$/);
+  var p = fechaPartes(h ? h[1] : s);
+  return p ? p.d + '/' + p.m + '/' + p.a + (h ? ' ' + h[2] : '') : v;
+}
+// Las fechas que vienen dentro de un texto: AAAA-MM-DD y DD-MM-AAAA pasan a
+// DD/MM/AAAA y el periodo AAAA-MM a MM/AAAA. No toca lo que va pegado a
+// letras, numeros o guiones (folios, referencias, nombres de archivo).
+function fmtFechasTxt(s) {
+  s = String(s === null || s === undefined ? '' : s);
+  if (s.length < 7 || !/\d{2}-\d{2}/.test(s)) return s;
+  var ok = function(d, m){ return +m >= 1 && +m <= 12 && +d >= 1 && +d <= 31; };
+  s = s.replace(/(^|[^\w\/.-])(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2})(?::\d{2})?(?:\.\d+)?Z?)?(?![\w-])/g, function(t, pre, a, m, d, h){
+    return ok(d, m) ? pre + d + '/' + m + '/' + a + (h ? ' ' + h : '') : t;
+  });
+  s = s.replace(/(^|[^\w\/.-])(\d{2})-(\d{2})-((?:18|19|20)\d{2})(?![\w-])/g, function(t, pre, d, m, a){
+    return ok(d, m) ? pre + d + '/' + m + '/' + a : t;
+  });
+  return s.replace(/(^|[^\w\/.-])(20\d{2})-(0[1-9]|1[0-2])(?![\w\/-])/g, '$1$3/$2');
+}
+// Lo que se guarda: 'iso' = AAAA-MM-DD, 'dmy' = DD-MM-AAAA. Si el texto no
+// es una fecha valida se devuelve como esta, para que la validacion lo vea.
+function fechaGuardar(txt, modo) {
+  var p = fechaPartes(txt);
+  if (!p) return String(txt === null || txt === undefined ? '' : txt).trim();
+  return modo === 'iso' ? p.a + '-' + p.m + '-' + p.d : p.d + '-' + p.m + '-' + p.a;
+}
+// Valor de un campo del formulario; el de fecha, en el formato que se guarda.
+function valorCampo(el) {
+  if (!el) return '';
+  var modo = el.getAttribute ? el.getAttribute('data-fecha') : '';
+  return modo ? fechaGuardar(el.value, modo) : el.value;
+}
+// Campo de fecha: se escribe y se ve DD/MM/AAAA, con calendario. attrs trae el
+// name, id o data-k del campo; modo dice como se guarda ('iso' o 'dmy').
+function campoFecha(attrs, v, modo, cls) {
+  var off = /(^|\s)disabled(\s|$)/.test(attrs || '');
+  return '<div class="fecha-campo" style="display:flex;gap:6px;align-items:stretch;position:relative">'
+    + '<input class="inp' + (cls ? ' ' + cls : '') + '" ' + (attrs || '') + ' data-fecha="' + (modo || 'iso') + '" value="' + capEsc(fmtFecha(v || '')) + '"'
+    + ' placeholder="DD/MM/AAAA" maxlength="10" inputmode="numeric" autocomplete="off" oninput="autoFechaDMY(this)" onchange="revisarCampoFecha(this)" style="flex:1;min-width:96px">'
+    + '<button type="button" class="btn" style="padding:0 10px;font-size:15px" title="Elegir fecha" onclick="abrirCalendario(this)"' + (off ? ' disabled' : '') + '>&#128197;</button>'
+    + '<input type="date" tabindex="-1" aria-hidden="true" style="position:absolute;right:4px;bottom:0;width:32px;height:1px;padding:0;margin:0;border:0;opacity:0;pointer-events:none" onchange="fechaDesdeCalendario(this)">'
+    + '</div>';
+}
+// Al salir del campo: la fecha queda como DD/MM/AAAA; si no existe, se borra.
+function revisarCampoFecha(el) {
+  var t = String(el.value || '').trim();
+  if (!t) return;
+  var p = fechaPartes(t);
+  if (p) el.value = p.d + '/' + p.m + '/' + p.a;
+  else { el.value = ''; toast('Fecha invalida: escribela como DD/MM/AAAA', 'w'); }
+}
+// Hoja de Excel con las fechas de sus textos en DD/MM/AAAA.
+function hojaAoa(aoa, o) {
+  return XLSX.utils.aoa_to_sheet((aoa || []).map(function(fila){
+    return (fila || []).map(function(v){ return typeof v === 'string' ? fmtFechasTxt(v) : v; });
+  }), o);
+}
+// Reescribe las fechas de los textos de la pagina. Solo toca texto visible:
+// los valores de los campos, los atributos y lo guardado quedan como estan.
+var RX_HAY_FECHA = /\d{4}-\d{2}|\d{2}-\d{2}-\d{4}/;
+function fechaNodoTexto(n) {
+  var t = n.nodeValue;
+  if (!t || t.length < 7 || !RX_HAY_FECHA.test(t)) return;
+  for (var e = n.parentNode; e && e.nodeType === 1; e = e.parentNode) {
+    var tg = e.tagName;
+    if (tg === 'TEXTAREA' || tg === 'SCRIPT' || tg === 'STYLE' || tg === 'PRE' || tg === 'CODE' || e.isContentEditable
+        || (e.hasAttribute && e.hasAttribute('data-fecha-cruda'))) return;
+  }
+  var nuevo = fmtFechasTxt(t);
+  if (nuevo !== t) n.nodeValue = nuevo;
+}
+function fechasEnNodo(raiz) {
+  if (!raiz) return;
+  if (raiz.nodeType === 3) { fechaNodoTexto(raiz); return; }
+  if (raiz.nodeType !== 1) return;
+  var w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, null, false), n, lista = [];
+  while ((n = w.nextNode())) lista.push(n);
+  for (var i = 0; i < lista.length; i++) fechaNodoTexto(lista[i]);
+}
+function vigilarFechas() {
+  if (!window.MutationObserver || !document.body || App._vigilaFechas) return;
+  App._vigilaFechas = true;
+  fechasEnNodo(document.body);
+  new MutationObserver(function(ms){
+    for (var i = 0; i < ms.length; i++) {
+      if (ms[i].type === 'characterData') fechaNodoTexto(ms[i].target);
+      else for (var j = 0; j < ms[i].addedNodes.length; j++) fechasEnNodo(ms[i].addedNodes[j]);
+    }
+  }).observe(document.body, { childList: true, subtree: true, characterData: true });
+}
+document.addEventListener('DOMContentLoaded', vigilarFechas);
+// alert, confirm y prompt no pasan por la pagina.
+(function(){
+  ['alert', 'confirm'].forEach(function(k){
+    var orig = window[k];
+    window[k] = function(m){ return orig.call(window, fmtFechasTxt(m)); };
+  });
+  var origP = window.prompt;
+  window.prompt = function(m, v){ return origP.call(window, fmtFechasTxt(m), v); };
+})();
+
 function fi(name,v,ph,cls){
   var extra = '';
   if (name.indexOf('curp')>=0) extra = ' maxlength="18" oninput="autoCompletarCURP(this)" style="text-transform:uppercase"';
   else if (name.indexOf('rfc')>=0) extra = ' maxlength="13" oninput="this.value=this.value.toUpperCase()" style="text-transform:uppercase"';
   // Campos de fecha DD-MM-AAAA: máscara de guiones + botón calendario
-  if (ph === 'DD-MM-AAAA') {
-    return '<div style="display:flex;gap:6px;align-items:stretch;position:relative">'
-      +'<input class="inp'+(cls?' '+cls:'')+'" name="'+name+'" value="'+(v||'')+'" placeholder="DD-MM-AAAA" maxlength="10" oninput="autoFechaDMY(this)" style="flex:1">'
-      +'<button type="button" class="btn" style="padding:0 10px;font-size:15px" title="Elegir fecha" onclick="abrirCalendario(this)">📅</button>'
-      +'<input type="date" tabindex="-1" aria-hidden="true" style="position:absolute;right:4px;bottom:0;width:32px;height:1px;padding:0;margin:0;border:0;opacity:0;pointer-events:none" onchange="fechaDesdeCalendario(this)">'
-      +'</div></div>';
+  if (ph === 'DD-MM-AAAA' || ph === 'AAAA-MM-DD') {
+    return campoFecha('name="' + name + '"', v, ph === 'AAAA-MM-DD' ? 'iso' : 'dmy', cls) + '</div>';
   }
   return '<input class="inp'+(cls?' '+cls:'')+'" name="'+name+'" value="'+(v||'')+'" placeholder="'+(ph||'')+'"'+extra+'></div>';
 }
 
 // Inserta guiones automáticamente al teclear una fecha DD-MM-AAAA
 function autoFechaDMY(input) {
+  // Una fecha pegada como AAAA-MM-DD se acomoda sola.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(input.value || '').trim())) { input.value = fmtFecha(input.value); return; }
   var d = input.value.replace(/[^0-9]/g,'').substring(0,8);
   var out = d;
-  if (d.length > 4) out = d.substring(0,2)+'-'+d.substring(2,4)+'-'+d.substring(4);
-  else if (d.length > 2) out = d.substring(0,2)+'-'+d.substring(2);
+  if (d.length > 4) out = d.substring(0,2)+'/'+d.substring(2,4)+'/'+d.substring(4);
+  else if (d.length > 2) out = d.substring(0,2)+'/'+d.substring(2);
   input.value = out;
 }
 
@@ -3068,10 +3192,9 @@ function abrirCalendario(btn) {
   if (!picker) return;
   // Pre-cargar con la fecha ya capturada (DD-MM-AAAA → AAAA-MM-DD)
   var txt = btn.parentElement.querySelector('input.inp');
-  if (txt && /^\d{2}-\d{2}-\d{4}$/.test(txt.value)) {
-    var p = txt.value.split('-');
-    picker.value = p[2]+'-'+p[1]+'-'+p[0];
-  }
+  if (txt && (txt.disabled || txt.readOnly)) return;
+  var pf = txt ? fechaPartes(txt.value) : null;
+  if (pf) picker.value = pf.a + '-' + pf.m + '-' + pf.d;
   if (picker.showPicker) { try { picker.showPicker(); } catch(e) { picker.click(); } }
   else picker.click();
 }
@@ -3082,8 +3205,8 @@ function fechaDesdeCalendario(picker) {
   var p = picker.value.split('-');
   var txt = picker.parentElement.querySelector('input.inp');
   if (txt) {
-    txt.value = p[2]+'-'+p[1]+'-'+p[0];
-    txt.dispatchEvent(new Event('change'));
+    txt.value = p[2]+'/'+p[1]+'/'+p[0];
+    txt.dispatchEvent(new Event('change', { bubbles: true }));
   }
 }
 function fs(name,opHtml){return '<select class="sel" name="'+name+'">'+opHtml+'</select></div>';}
@@ -3306,7 +3429,7 @@ function _preRellenarDesdeCSF(datos, pref) {
     var el = frm.querySelector('[name="'+name+'"]');
     if (!el) return;
     if (el.value && el.value.trim() !== '') return; // no sobreescribir
-    el.value = val.trim();
+    el.value = el.getAttribute('data-fecha') ? fmtFecha(val.trim()) : val.trim();
     el.dispatchEvent(new Event('change'));
     llenados++;
   }
@@ -4794,10 +4917,10 @@ function pgConfig(sec) {
     +'<span class="pill p-am" style="margin-left:8px">Actualizar con cada Resolucion Miscelanea Fiscal</span></div>'
     +'<div class="card-b">'
     +'<p style="font-size:12px;color:var(--tx2);margin:0 0 8px">Sirven para recorrer el plazo del dia 17 y contar los dias de la facilidad administrativa de la UIF. '
-    +'La app ya considera sabados, domingos y los dias del art. 36 Bis de las Reglas. Captura aqui los dias del periodo general de vacaciones que publique el SAT, uno por linea (AAAA-MM-DD).</p>'
+    +'La app ya considera sabados, domingos y los dias del art. 36 Bis de las Reglas. Captura aqui los dias del periodo general de vacaciones que publique el SAT, uno por linea (DD/MM/AAAA).</p>'
     +'<div style="font-size:11px;color:var(--tx3);margin-bottom:8px">Dias de ley ' + new Date().getFullYear() + ': ' + inhabilesDeLey(new Date().getFullYear()).join(', ')
     +'<br>Dias de ley ' + (new Date().getFullYear() + 1) + ': ' + inhabilesDeLey(new Date().getFullYear() + 1).join(', ') + '</div>'
-    +'<textarea class="inp mono" id="inh-sat" rows="5" style="width:100%;font-size:12px" placeholder="2026-12-21">' + DIAS_INHABILES_SAT.join('\n') + '</textarea>'
+    +'<textarea class="inp mono" id="inh-sat" rows="5" style="width:100%;font-size:12px" placeholder="21/12/2026">' + DIAS_INHABILES_SAT.map(fmtFecha).join('\n') + '</textarea>'
     +'</div>'
     +'<div style="padding:12px 16px;border-top:1px solid var(--brd);display:flex;justify-content:flex-end">'
     +'<button class="btn btn-p" onclick="guardarInhabilesSAT()">Guardar dias inhabiles</button>'
@@ -6547,11 +6670,12 @@ function guardarInhabilesSAT() {
   var el = document.getElementById('inh-sat'); if (!el) return;
   var malas = [], dias = [];
   String(el.value || '').split(/[\s,;]+/).filter(Boolean).forEach(function(t){
+    t = fechaGuardar(t, 'iso');
     var d = new Date(t + 'T12:00:00');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(t) || isNaN(d.getTime()) || fechaISO(d) !== t) malas.push(t);
     else if (dias.indexOf(t) < 0) dias.push(t);
   });
-  if (malas.length) { toast('Fechas invalidas: ' + malas.join(', ') + '. Usa AAAA-MM-DD', 'e'); return; }
+  if (malas.length) { toast('Fechas invalidas: ' + malas.join(', ') + '. Usa DD/MM/AAAA', 'e'); return; }
   dias.sort();
   spGet('PLD_Config', function(lista) {
     var item = itemConfigSistema(lista);
@@ -7944,7 +8068,7 @@ function actualizarRazonMx() {
   if (!frm || !w) return;
   var tipo = App._tipoForm || '';
   var d = { tipo: tipo };
-  frm.querySelectorAll('[name]').forEach(function(el){ if (!/^(bc|fte|fsa)_\d+_/.test(el.name)) d[el.name] = el.value; });
+  frm.querySelectorAll('[name]').forEach(function(el){ if (!/^(bc|fte|fsa)_\d+_/.test(el.name)) d[el.name] = valorCampo(el); });
   try {
     if (tipo === 'PM_MEX' || tipo === 'FIDEICOMISO') d.beneficiarios = recogerBCs();
     if (tipo === 'FIDEICOMISO') ['fte', 'fsa'].forEach(function(pref){ d[_claveParteFid(pref) + 's'] = recogerPartesFid(pref); });
@@ -8893,7 +9017,7 @@ function renderDDR(conservar) {
       + '<div style="font-size:12px;color:var(--tx2);margin-bottom:8px">Consulta la sociedad en el SIGER y anota el resultado. '
       + '<a href="' + DDR_SIGER_URL + '" target="_blank" rel="noopener">Abrir el SIGER</a></div>'
       + '<div class="fgrid">'
-      + '<div class="fg"><label class="lbl">Fecha de la consulta <span class="req">*</span></label><input class="inp" type="date" id="ddr-siger-fecha" value="' + capEsc(s.fecha || '') + '"' + dis + '></div>'
+      + '<div class="fg"><label class="lbl">Fecha de la consulta <span class="req">*</span></label>' + campoFecha('id="ddr-siger-fecha"' + dis, s.fecha || '', 'iso') + '</div>'
       + '<div class="fg"><label class="lbl">Folio mercantil electronico</label><input class="inp" id="ddr-siger-fme" value="' + capEsc(s.fme || '') + '"' + dis + '></div>'
       + '<div class="fg"><label class="lbl">Resultado <span class="req">*</span></label><select class="sel" id="ddr-siger-resultado"' + dis + '>' + opciones(DDR_SIGER_RES, s.resultado) + '</select></div>'
       + '<div class="fg full"><label class="lbl">Observaciones</label><textarea class="txa" id="ddr-siger-obs" rows="2"' + dis + '>' + capEsc(s.observaciones || '') + '</textarea></div>'
@@ -8937,7 +9061,7 @@ function ddrLeerDom() {
     document.querySelectorAll('#fd-ddr tr[data-ddr-lista="' + k + '"]').forEach(function(tr){
       var p = {};
       tr.querySelectorAll('[data-k]').forEach(function(el){
-        var v = String(el.value || '').trim();
+        var v = String(valorCampo(el) || '').trim();
         p[el.getAttribute('data-k')] = el.tagName === 'SELECT' ? v : v.toUpperCase();
       });
       arr.push(p);
@@ -8947,7 +9071,7 @@ function ddrLeerDom() {
   ['sin_familiares', 'sin_sociedades'].forEach(function(k){ var el = document.getElementById('ddr-' + k); if (el) r[k] = !!el.checked; });
   if (document.getElementById('ddr-siger-fecha')) {
     r.siger = Object.assign({}, r.siger || {}, {
-      fecha: document.getElementById('ddr-siger-fecha').value,
+      fecha: valorCampo(document.getElementById('ddr-siger-fecha')),
       fme: String(document.getElementById('ddr-siger-fme').value || '').trim().toUpperCase(),
       resultado: document.getElementById('ddr-siger-resultado').value,
       observaciones: String(document.getElementById('ddr-siger-obs').value || '').trim()
@@ -9088,7 +9212,7 @@ function renderContratos(conservar) {
   var lista = App._ctrBorrador;
   var tipos = function(v){ return '<option value="">-- Seleccionar --</option>' + TIPOS_INMUEBLE.map(function(t){ return '<option value="' + t.codigo + '"' + (String(v) === t.codigo ? ' selected' : '') + '>' + t.desc + '</option>'; }).join(''); };
   var filas = lista.map(function(k, i){
-    var inp = function(campo, tipo){ return '<td><input class="inp" data-k="' + campo + '"' + (tipo ? ' type="' + tipo + '"' : '') + ' value="' + capEsc(k[campo] || '') + '"></td>'; };
+    var inp = function(campo, tipo){ return tipo === 'date' ? '<td>' + campoFecha('data-k="' + campo + '"', k[campo] || '', 'iso') + '</td>' : '<td><input class="inp" data-k="' + campo + '"' + (tipo ? ' type="' + tipo + '"' : '') + ' value="' + capEsc(k[campo] || '') + '"></td>'; };
     return '<tr data-ctr="' + capEsc(k.id) + '">' + inp('identificador')
       + '<td><select class="sel" data-k="tipo_inmueble">' + tipos(k.tipo_inmueble) + '</select></td>'
       + inp('domicilio') + inp('inicio', 'date') + inp('termino', 'date') + inp('renta', 'number')
@@ -9109,8 +9233,8 @@ function ctrLeerDom() {
   document.querySelectorAll('#fd-ctr tr[data-ctr]').forEach(function(tr, i){
     var k = lista[i]; if (!k) return;
     tr.querySelectorAll('[data-k]').forEach(function(el){
-      var v = String(el.value || '').trim();
-      k[el.getAttribute('data-k')] = (el.tagName === 'SELECT' || el.type === 'date' || el.type === 'number') ? v : v.toUpperCase();
+      var v = String(valorCampo(el) || '').trim();
+      k[el.getAttribute('data-k')] = (el.tagName === 'SELECT' || el.getAttribute('data-fecha') || el.type === 'number') ? v : v.toUpperCase();
     });
   });
   return lista;
@@ -9177,8 +9301,8 @@ function renderInmuebles(conservar) {
       + '<td><select class="sel" data-k="moneda_precio"><option value="MXN"' + (k.moneda_precio !== 'USD' ? ' selected' : '') + '>MXN</option><option value="USD"' + (k.moneda_precio === 'USD' ? ' selected' : '') + '>USD</option></select></td>'
       + '<td style="font-size:12px;white-space:nowrap">' + (!u ? '…' : !(parseFloat(k.precio) > 0) ? '<span style="color:var(--am)">Falta el precio</span>'
           : u.estado.liquidado ? '<span style="color:var(--vd)">Liquidada el ' + capEsc(u.estado.fecha_liq) + '</span>' : u.estado.pct + '% pagado') + '</td>'
-      + '<td><input class="inp" data-k="liquidado_fecha" type="date" value="' + capEsc(k.liquidado_fecha || '') + '" title="Solo si se liquido por un monto distinto al precio pactado (descuento o ajuste)"></td>'
-      + '<td><input class="inp" data-k="alta" type="date" value="' + capEsc(k.alta || '') + '"></td>'
+      + '<td>' + campoFecha('data-k="liquidado_fecha" title="Solo si se liquido por un monto distinto al precio pactado (descuento o ajuste)"', k.liquidado_fecha || '', 'iso') + '</td>'
+      + '<td>' + campoFecha('data-k="alta"', k.alta || '', 'iso') + '</td>'
       + '<td style="font-size:12px">' + (u ? u.ops + (u.ops === 1 ? ' operacion' : ' operaciones') : '…') + '</td>'
       + '<td style="font-size:12px;white-space:nowrap">' + (u ? fmtMXN(u.efectivo) + ' <span style="color:' + (pct >= 100 ? 'var(--rj)' : pct >= 80 ? 'var(--am)' : 'var(--tx3)') + '">(' + pct + '% del limite)</span>' : '…') + '</td>'
       + '<td>' + (u && u.ops ? '<span style="font-size:11px;color:var(--tx3)" title="Tiene operaciones ligadas">Con operaciones</span>'
@@ -9229,8 +9353,8 @@ function inmLeerDom() {
   document.querySelectorAll('#fd-inm tr[data-inm]').forEach(function(tr, i){
     var k = lista[i]; if (!k) return;
     tr.querySelectorAll('[data-k]').forEach(function(el){
-      var v = String(el.value || '').trim();
-      k[el.getAttribute('data-k')] = (el.type === 'date' || el.type === 'number') ? v : v.toUpperCase();
+      var v = String(valorCampo(el) || '').trim();
+      k[el.getAttribute('data-k')] = (el.getAttribute('data-fecha') || el.type === 'number') ? v : v.toUpperCase();
     });
   });
   return lista;
@@ -9883,6 +10007,7 @@ function abrirAgregarActividad(idCli, act, pre) {
     return h + '</select></div>';
   };
   var inp = function(k, v, tipo, ph) {
+    if (tipo === 'date') return campoFecha('data-na="' + k + '"', v || '', 'iso') + '</div>';
     return '<input class="inp' + (tipo === 'number' ? ' mono' : '') + '" data-na="' + k + '"' + (tipo ? ' type="' + tipo + '"' : '')
       + (tipo === 'number' ? ' min="0" step="0.01"' : '') + ' value="' + capEsc(v === undefined || v === null ? '' : v) + '"' + (ph ? ' placeholder="' + ph + '"' : '')
       + (tipo ? '' : ' oninput="this.value=this.value.toUpperCase()" style="text-transform:uppercase"') + '></div>';
@@ -9950,7 +10075,7 @@ function guardarActividadNueva(idCli, act) {
   var c = clientePorId(idCli);
   if (!c || actividadAgregable(c) !== act) { toast('No se puede agregar la actividad a este expediente', 'w'); return; }
   var v = {};
-  document.querySelectorAll('#mo-actividad-b [data-na]').forEach(function(el){ v[el.getAttribute('data-na')] = String(el.value || '').trim(); });
+  document.querySelectorAll('#mo-actividad-b [data-na]').forEach(function(el){ v[el.getAttribute('data-na')] = String(valorCampo(el) || '').trim(); });
   var falta = [], pide = function(k, etq){ if (!v[k]) falta.push(etq); };
   var num = function(k){ return parseFloat(v[k]) || 0; }, up = function(x){ return String(x || '').toUpperCase(); };
   var cambios;
@@ -10755,7 +10880,7 @@ function htmlFormPF_MEX(d) {
     +'<div class="fgrid">'
     +fg('Estatus del cliente',null,true)+fs('estatus',opts(LISTAS.estatusC,d.estatus||'Activo'))
     +fg('Estatus PEP'+ayudaEstatusPEP(),null,true)+selectEstatusPEP(d)
-    +fg('Fecha de alta',null,true)+fi('fecha_alta',d.fecha_alta||hoy(),'')
+    +fg('Fecha de alta',null,true)+fi('fecha_alta',d.fecha_alta||hoy(),'AAAA-MM-DD')
     +fg('Fecha de baja',null,false)+fi('fecha_baja',d.fecha_baja||'','Dejar vacio si no aplica')
     +fg('Asesor comercial responsable',null,false)+'<select class="sel" name="asesor_id"><option value="">-- Sin asignar --</option>'+ASESORES.map(function(a){ return '<option value="'+a.id+'"'+(a.id===d.asesor_id?' selected':'')+'>'+a.nombre+'</option>'; }).join('')+'</select></div>'
     +htmlArrendamiento(d)
@@ -10796,7 +10921,7 @@ function htmlFormPF_EXT(d) {
     +'<div class="fgrid">'
     +fg('Estatus del cliente',null,true)+fs('estatus',opts(LISTAS.estatusC,d.estatus||'Activo'))
     +fg('Estatus PEP'+ayudaEstatusPEP(),null,true)+selectEstatusPEP(d)
-    +fg('Fecha de alta',null,true)+fi('fecha_alta',d.fecha_alta||hoy(),'')
+    +fg('Fecha de alta',null,true)+fi('fecha_alta',d.fecha_alta||hoy(),'AAAA-MM-DD')
     +fg('Fecha de baja',null,false)+fi('fecha_baja',d.fecha_baja||'','')
     +fg('Asesor comercial responsable',null,false)+'<select class="sel" name="asesor_id">'+htmlSelectAsesores(d.asesor_id||'')+'</select></div>'
     +htmlArrendamiento(d)
@@ -10851,7 +10976,7 @@ function htmlFormPM_MEX(d) {
     +'<div class="fgrid">'
     +fg('Estatus del cliente',null,true)+fs('estatus',opts(LISTAS.estatusC,d.estatus||'Activo'))
     +fg('Estatus PEP'+ayudaEstatusPEP(),null,true)+selectEstatusPEP(d)
-    +fg('Fecha de alta',null,true)+fi('fecha_alta',d.fecha_alta||hoy(),'')
+    +fg('Fecha de alta',null,true)+fi('fecha_alta',d.fecha_alta||hoy(),'AAAA-MM-DD')
     +fg('Fecha de baja',null,false)+fi('fecha_baja',d.fecha_baja||'','')
     +fg('Asesor comercial responsable',null,false)+'<select class="sel" name="asesor_id">'+htmlSelectAsesores(d.asesor_id||'')+'</select></div>'
     +htmlArrendamiento(d)
@@ -10934,7 +11059,7 @@ function htmlFormPM_SIMP(d) {
     +'<div class="fgrid">'
     +fg('Estatus del cliente',null,true)+fs('estatus',opts(LISTAS.estatusC,d.estatus||'Activo'))
     +fg('Estatus PEP'+ayudaEstatusPEP(),null,true)+selectEstatusPEP(d)
-    +fg('Fecha de alta',null,true)+fi('fecha_alta',d.fecha_alta||hoy(),'')
+    +fg('Fecha de alta',null,true)+fi('fecha_alta',d.fecha_alta||hoy(),'AAAA-MM-DD')
     +fg('Fecha de baja',null,false)+fi('fecha_baja',d.fecha_baja||'','')
     +fg('Asesor comercial responsable',null,false)+'<select class="sel" name="asesor_id">'+htmlSelectAsesores(d.asesor_id||'')+'</select></div>'
     +htmlArrendamiento(d)
@@ -10944,7 +11069,7 @@ function htmlFormPM_SIMP(d) {
     +secHdr('Datos de la entidad')
     +fiFull('Denominacion o razon social','razon_social',d.razon_social||'','Nombre completo de la entidad',true)
     +fg('Tipo de entidad (Anexo 7-A)',null,true)+fs('tipo_entidad',opts(LISTAS.tiposEntidadSimp,d.tipo_entidad||''))
-    +fg('RFC o fecha de constitucion',null,true)+fi('rfc',d.rfc||'','RFC o fecha de constitucion (DD-MM-AAAA)')
+    +fg('RFC o fecha de constitucion',null,true)+fi('rfc',d.rfc||'','RFC o fecha de constitucion (DD/MM/AAAA)')
     +fg('Giro mercantil / actividad u objeto social (catalogo SAT)',null,true)+'<select class="sel" name="actividad_scian">'+optsGiroPM(d.actividad_scian||'1000000')+'</select></div>'
     +fg('Numero(s) de telefono',null,true)+fi('telefono',d.telefono||'','10 digitos')
     +fg('Correo electronico',null,false)+fi('email',d.email||'','correo@dominio.com')
@@ -10983,7 +11108,7 @@ function htmlFormFIDEICOMISO(d) {
     +'<div class="fgrid">'
     +fg('Estatus del cliente',null,true)+fs('estatus',opts(LISTAS.estatusC,d.estatus||'Activo'))
     +fg('Estatus PEP'+ayudaEstatusPEP(),null,true)+selectEstatusPEP(d)
-    +fg('Fecha de alta',null,true)+fi('fecha_alta',d.fecha_alta||hoy(),'')
+    +fg('Fecha de alta',null,true)+fi('fecha_alta',d.fecha_alta||hoy(),'AAAA-MM-DD')
     +fg('Fecha de baja',null,false)+fi('fecha_baja',d.fecha_baja||'','')
     +fg('Asesor comercial responsable',null,false)+'<select class="sel" name="asesor_id">'+htmlSelectAsesores(d.asesor_id||'')+'</select></div>'
     +htmlArrendamiento(d)
@@ -11447,7 +11572,7 @@ function actualizarCargoPep() {
   var sp = document.getElementById('pep-persona'), hp = document.getElementById('pep-persona-parte');
   if (!sp) return;
   var tipo = App._tipoForm || '', d = { tipo: tipo };
-  frm.querySelectorAll('[name]').forEach(function(el){ if (!/^(bc|fte|fsa)_\d+_/.test(el.name)) d[el.name] = el.value; });
+  frm.querySelectorAll('[name]').forEach(function(el){ if (!/^(bc|fte|fsa)_\d+_/.test(el.name)) d[el.name] = valorCampo(el); });
   try {
     if (tipo === 'PM_MEX' || tipo === 'FIDEICOMISO') d.beneficiarios = recogerBCs();
     if (tipo === 'FIDEICOMISO') ['fte', 'fsa'].forEach(function(pref){ d[_claveParteFid(pref) + 's'] = recogerPartesFid(pref); });
@@ -11654,7 +11779,7 @@ function recogerBCs() {
     var bc = {};
     row.querySelectorAll('[name]').forEach(function(el) {
       var key = el.name.replace('bc_'+i+'_','');
-      bc[key] = el.value;
+      bc[key] = valorCampo(el);
     });
     bcs.push(bc);
   });
@@ -11868,7 +11993,7 @@ function _msgDupRFC(rfc, c) {
 function datosDelFormulario(frm, tipo) {
   var datos = {tipo: tipo};
   frm.querySelectorAll('[name]').forEach(function(el) {
-    if (!/^(bc|fte|fsa)_\d+_/.test(el.name)) datos[el.name] = el.value;
+    if (!/^(bc|fte|fsa)_\d+_/.test(el.name)) datos[el.name] = valorCampo(el);
   });
 
   if (tipo === 'PM_MEX' || tipo === 'FIDEICOMISO') datos.beneficiarios = recogerBCs();
@@ -13535,7 +13660,7 @@ function construirPDFFormato(c, spec) {
   // Solo caracteres que la fuente estandar (WinAnsi) puede dibujar.
   var WIN = '–—‘’“”•…€';
   var san = function(s){
-    return String(s == null ? '' : s).replace(/[→⇒]/g, '->').replace(/\r/g, '').split('').filter(function(ch){
+    return fmtFechasTxt(String(s == null ? '' : s)).replace(/[→⇒]/g, '->').replace(/\r/g, '').split('').filter(function(ch){
       var k = ch.charCodeAt(0);
       return ch === '\n' || (k >= 32 && k <= 126) || (k >= 160 && k <= 255) || WIN.indexOf(ch) >= 0;
     }).join('');
@@ -14329,7 +14454,7 @@ function plazosPresentacion(fActo, entId) {
 // Fecha de presentacion en AAAA-MM-DD (acepta DD/MM/AAAA del acuse).
 function normFechaPresentacion(f) {
   f = String(f || '').trim();
-  var m = f.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  var m = f.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/);
   if (m) return m[3] + '-' + pad(Number(m[2])) + '-' + pad(Number(m[1]));
   return /^\d{4}-\d{2}-\d{2}/.test(f) ? f.substring(0, 10) : '';
 }
@@ -14732,6 +14857,7 @@ function seccionResolucionScr(a) {
 // resolverCoincidencia). El cargo viene precargado de la lista.
 function camposCargoScr(c, i) {
   var txt = function(id, lbl, v, ph){
+    if (ph === 'DD-MM-AAAA') return '<div class="fg"><label class="lbl">' + lbl + ' <span class="req">*</span></label>' + campoFecha('id="' + id + i + '"', v || '', 'dmy') + '</div>';
     return '<div class="fg"><label class="lbl">' + lbl + ' <span class="req">*</span></label><input class="inp" id="' + id + i + '" value="' + capEsc(v || '') + '" placeholder="' + (ph || '') + '"'
       + (ph === 'DD-MM-AAAA' ? ' maxlength="10" oninput="autoFechaDMY(this)"' : ' oninput="this.value=this.value.toUpperCase()" style="text-transform:uppercase"') + '></div>';
   };
@@ -14740,12 +14866,12 @@ function camposCargoScr(c, i) {
     + txt('scr-cargo-', 'Cargo', String(c.cargo || '').toUpperCase(), '')
     + txt('scr-dep-', 'Dependencia o entidad donde esta adscrito', '', '')
     + txt('scr-fini-', 'Fecha de inicio del cargo', '', 'DD-MM-AAAA')
-    + '<div class="fg"><label class="lbl">Fecha de fin del cargo</label><input class="inp" id="scr-ffin-' + i + '" placeholder="DD-MM-AAAA" maxlength="10" oninput="autoFechaDMY(this)">'
+    + '<div class="fg"><label class="lbl">Fecha de fin del cargo</label>' + campoFecha('id="scr-ffin-' + i + '"', '', 'dmy')
     + '<span class="fhint">Vacia si sigue en el cargo; obligatoria si es Inactivo o Vencido.</span></div>'
     + '<div class="fg"><label class="lbl">Ingreso mensual declarado (MXN) <span class="req">*</span></label><input class="inp mono" type="number" min="0" step="0.01" id="scr-ing-' + i + '" placeholder="0.00"></div>';
 }
 function leerCargoScr(i, estatus) {
-  var v = function(id){ var el = document.getElementById(id + i); return el ? String(el.value || '').trim() : ''; };
+  var v = function(id){ var el = document.getElementById(id + i); return el ? String(valorCampo(el) || '').trim() : ''; };
   var d = { pep_cargo: v('scr-cargo-').toUpperCase(), pep_dependencia: v('scr-dep-').toUpperCase(), pep_fecha_inicio: v('scr-fini-'),
             pep_fecha_fin: v('scr-ffin-'), pep_ingreso_mensual: v('scr-ing-') };
   var err = [];
@@ -14946,7 +15072,7 @@ function seccionAtencionAlerta(a) {
     +'<option value="Cerrada"'+(a.estatus_atencion==='Cerrada'?' selected':'')+'>Cerrada</option>'
     +'</select></div>'
     +fg('Folio / num. de confirmacion SAT',null,false)+fi('alt-folio-acuse',a.folio_acuse||'','')
-    +fg('Fecha de envio del aviso (del acuse)',null,false)+fi('alt-fecha-envio',a.fecha_envio_aviso||'','DD-MM-AAAA HH:MM:SS')
+    +fg('Fecha de envio del aviso (del acuse)',null,false)+fi('alt-fecha-envio',a.fecha_envio_aviso||'','DD/MM/AAAA HH:MM:SS')
     +fg('Estatus del envio (del acuse)',null,false)+'<select class="sel" name="alt-estatus-envio">'
     +'<option value=""'+(!a.estatus_envio_aviso?' selected':'')+'>-- No especificado --</option>'
     +'<option value="ACEPTADO"'+(a.estatus_envio_aviso==='ACEPTADO'?' selected':'')+'>ACEPTADO</option>'
@@ -16130,7 +16256,7 @@ function pgConfigGafi() {
 
     + '<div class="card"><div class="card-h"><span class="card-t">Actualizar</span></div><div class="card-b">'
     + '<div class="fgrid">'
-    + '<div class="fg"><label class="lbl">Fecha de la plenaria <span class="req">*</span></label><input class="inp" type="date" id="gafi-plenaria" value="' + capEsc(pend ? '' : (vg.fecha_corte || '')) + '"></div>'
+    + '<div class="fg"><label class="lbl">Fecha de la plenaria <span class="req">*</span></label>' + campoFecha('id="gafi-plenaria"', pend ? '' : (vg.fecha_corte || ''), 'iso') + '</div>'
     + '<div class="fg full"><label class="lbl">Declaracion publica del GAFI</label><input class="inp" id="gafi-url" value="' + capEsc(vg.url || GAFI_URL) + '"></div>'
     + '</div>'
     + '<div id="gafi-ed-cm"></div><div id="gafi-ed-vg"></div>'
@@ -16215,7 +16341,7 @@ function impactoListasGafi(clientes) {
 }
 function revisarListasGafi() {
   var ct = document.getElementById('gafi-revision');
-  var plen = (document.getElementById('gafi-plenaria') || {}).value || '';
+  var plen = valorCampo(document.getElementById('gafi-plenaria')) || '';
   if (!plen) { toast('Indica la fecha de la plenaria', 'w'); return; }
   if (plen > hoy()) { toast('La fecha de la plenaria no puede ser futura', 'w'); return; }
   var archivo = (CAT_JURIS._archivo && CAT_JURIS._archivo.fecha) || CAT_JURIS.categorias.gafi_vigilancia.fecha_corte || '';
@@ -16616,10 +16742,11 @@ function xmlInformeCeros(entId, frac, mes) {
   toast('XML del informe en ceros generado (' + fr[1] + ', ' + mes + ')', 's');
 }
 function registrarInformeCeros(entId, frac, mes) {
-  var fecha = prompt('Fecha en que se presento el informe en ceros (AAAA-MM-DD):', hoy());
+  var fecha = prompt('Fecha en que se presento el informe en ceros (DD/MM/AAAA):', fmtFecha(hoy()));
   if (fecha === null) return;
   fecha = String(fecha).trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { toast('Escribe la fecha como AAAA-MM-DD', 'w'); return; }
+  fecha = fechaGuardar(fecha, 'iso');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { toast('Escribe la fecha como DD/MM/AAAA', 'w'); return; }
   var pzI = plazosPresentacion(mes + '-01', entId);
   if (oportunidadPresentacion(fecha, pzI) === 'extemporanea'
       && !confirm('El ' + fecha + ' queda fuera de plazo: el limite era el ' + pzI.legal + (pzI.facilidad && pzI.facilidad !== pzI.legal ? ' y la facilidad solo valia el ' + pzI.facilidad : '') + '.\n\n¿Registrarlo de todos modos?')) return;
@@ -16880,8 +17007,8 @@ function nuevaOpForm(datos, fraccion) {
     +fg('Tipo de inmueble',null,true)+'<select class="sel" name="tipo_inmueble">'+optsC(TIPOS_INMUEBLE,d.tipo_inmueble||'')+'</select></div>'
     +(esARI
       ? fg('Valor de referencia / renta (MXN)',null,true)+fi('valor_referencia',d.valor_referencia||'','0.00')
-        +fg('Fecha inicio del arrendamiento (AAAA-MM-DD)',null,true)+fi('fecha_inicio',d.fecha_inicio||hoy(),'')
-        +fg('Fecha termino del arrendamiento (AAAA-MM-DD)',null,true)+fi('fecha_termino',d.fecha_termino||'','')
+        +fg('Fecha inicio del arrendamiento',null,true)+fi('fecha_inicio',d.fecha_inicio||hoy(),'AAAA-MM-DD')
+        +fg('Fecha termino del arrendamiento',null,true)+fi('fecha_termino',d.fecha_termino||'','AAAA-MM-DD')
       : fg('Valor pactado (MXN)',null,true)+fi('valor_pactado',d.valor_pactado||'','0.00')
         +fg('Dimension del terreno (m2)',null,true)+fi('dim_terreno',d.dim_terreno||'','Ej: 120.00')
         +fg('Dimension construida (m2)',null,true)+fi('dim_construido',d.dim_construido||'','Ej: 90.00')
@@ -16910,13 +17037,13 @@ function nuevaOpForm(datos, fraccion) {
     +'</select></div>'
     +'<div id="sec-instrumento-pub" style="display:'+(d.tipo_instrumento==='privado'?'none':'contents')+'">'
     +fg('Numero del instrumento publico',null,true)+fi('num_instrumento',d.num_instrumento||'','')
-    +fg('Fecha del instrumento (AAAA-MM-DD)',null,true)+fi('fecha_instrumento',d.fecha_instrumento||hoy(),'')
+    +fg('Fecha del instrumento',null,true)+fi('fecha_instrumento',d.fecha_instrumento||hoy(),'AAAA-MM-DD')
     +fg('Numero del notario',null,true)+fi('num_notario',d.num_notario||'','')
     +fg('Entidad federativa del notario',null,true)+'<select class="sel" name="entidad_notario">'+optsC(ENTIDADES_FED,d.entidad_notario||'')+'</select></div>'
     +fg('Valor avaluo o catastral (MXN)',null,true)+fi('valor_avaluo',d.valor_avaluo||'','0.00')
     +'</div>'
     +'<div id="sec-contrato-priv" style="display:'+(d.tipo_instrumento==='privado'?'contents':'none')+'">'
-    +fg('Fecha del contrato privado (AAAA-MM-DD)',null,true)+fi('fecha_contrato',d.fecha_contrato||hoy(),'')
+    +fg('Fecha del contrato privado',null,true)+fi('fecha_contrato',d.fecha_contrato||hoy(),'AAAA-MM-DD')
     +'</div>'
     +'</div></div>')
 
@@ -16984,7 +17111,7 @@ function submitOp(idEx, estatus) {
   var frm = document.getElementById('frm-op'); if(!frm) return;
   var d = {estatus_aviso: estatus};
   frm.querySelectorAll('[name]').forEach(function(el){
-    if (el.name.indexOf('liq_') !== 0) d[el.name] = el.value;
+    if (el.name.indexOf('liq_') !== 0) d[el.name] = valorCampo(el);
   });
 
   // Recoger liquidaciones
@@ -16995,7 +17122,7 @@ function submitOp(idEx, estatus) {
       var l = {};
       row.querySelectorAll('[name]').forEach(function(el){
         var k = el.name.replace('liq_'+i+'_','');
-        l[k] = el.value;
+        l[k] = valorCampo(el);
       });
       // Mapear a nombres del XML
       if (l.fecha) l.fecha_pago = l.fecha;
@@ -18953,7 +19080,7 @@ function generarConstanciaScreeningPDF(cliente, rep){
   // Sanea caracteres fuera de WinAnsi (que rompen el calculo de ancho de jsPDF
   // y provocan que el texto no se ajuste al margen). Las tildes/ñ si son validas.
   function san(s){
-    return String(s)
+    return fmtFechasTxt(String(s))
       .replace(/[→⇒➔➜]/g,'->')  // flechas ->
       .replace(/[←⇐]/g,'<-')              // flechas <-
       .replace(/[✓✔]/g,'OK')               // check
@@ -19128,6 +19255,7 @@ function _tokenMail(cb) {
 }
 
 function enviarCorreo(destinatarios, asunto, cuerpoHtml, cb) {
+  asunto = fmtFechasTxt(asunto); cuerpoHtml = fmtFechasTxt(cuerpoHtml);
   var tos = (destinatarios || []).filter(Boolean).map(function(e){ return {emailAddress:{address:e}}; });
   if (!tos.length) { if(cb) cb(false); return; }
   var payload = { message: { subject: asunto,
@@ -19632,7 +19760,7 @@ function iniciarTCOp() {
 function refrescarTCOp(sub, total) {
   var frm = document.getElementById('main'), box = document.getElementById('tc_op_box');
   if (!frm || !box) return;
-  var val = function(n){ var e = frm.querySelector('[name="'+n+'"]'); return e ? e.value : ''; };
+  var val = function(n){ var e = frm.querySelector('[name="'+n+'"]'); return e ? valorCampo(e) : ''; };
   var mon = val('moneda_op') || '1', fecha = val('fecha_pago_op');
   if (mon === '1') { box.style.display = 'none'; return; }
   box.style.display = '';
@@ -19661,7 +19789,7 @@ function refrescarTCOp(sub, total) {
 // ── GUARDAR OPERACIÓN ────────────────────────────────────────
 function guardarLiq(idEx) {
   var frm = document.getElementById('main');
-  function v(n){ var e=frm.querySelector('[name="'+n+'"]'); return e?e.value:''; }
+  function v(n){ var e=frm.querySelector('[name="'+n+'"]'); return e?valorCampo(e):''; }
 
   var idCli    = v('id_cliente_ref_op');
   var nomCli   = '';
@@ -19864,7 +19992,7 @@ function guardarLiq(idEx) {
 // Columnas de la plantilla de carga de operaciones. Las de catalogo se llenan
 // con listas desplegables ("1 - Contado"); la importacion toma el codigo del
 // inicio, asi que tambien acepta solo el numero.
-var LAYOUT_OPS_COLS = ['Num. Cliente','RFC','Nombre / Razon social','Fecha de pago (AAAA-MM-DD)',
+var LAYOUT_OPS_COLS = ['Num. Cliente','RFC','Nombre / Razon social','Fecha de pago (DD/MM/AAAA)',
   'Forma de pago','Instrumento monetario','Moneda',
   'Subtotal','IVA','Accesorios','Referencia de aviso','Observaciones',
   'Quien paga','Nombre del tercero (obligatorio si paga un tercero)','Contrato (solo arrendamiento)',
@@ -19962,9 +20090,9 @@ function descargarLayoutOps() {
   cargarSheetJS(function(){
     if (typeof XLSX === 'undefined') { toast('No se pudo cargar el generador','e'); return; }
     var cols = LAYOUT_OPS_COLS;
-    var ejemplo = ['CIN-0001','','JUAN PEREZ LOPEZ','2026-07-01',opcionCatalogo(FORMAS_PAGO[0]),opcionCatalogo(INSTRUMENTOS_MON.filter(function(x){ return x.codigo === '8'; })[0]),opcionCatalogo(MONEDAS[0]),
+    var ejemplo = ['CIN-0001','','JUAN PEREZ LOPEZ','01/07/2026',opcionCatalogo(FORMAS_PAGO[0]),opcionCatalogo(INSTRUMENTOS_MON.filter(function(x){ return x.codigo === '8'; })[0]),opcionCatalogo(MONEDAS[0]),
       100000,16000,0,'','Fila de ejemplo — borrar antes de cargar','CLIENTE','','','','FRACCIONAMIENTO LAS PALMAS, LOTE 12',''];
-    var wsDatos = XLSX.utils.aoa_to_sheet([cols, ejemplo]);
+    var wsDatos = hojaAoa([cols, ejemplo]);
     wsDatos['!cols'] = cols.map(function(c, i){ return { wch: [14,15,34,14,26,30,14,13,12,12,16,30,12,26,24,22,34,30][i] || 16 }; });
 
     // Hoja oculta con las opciones de las listas desplegables.
@@ -19973,7 +20101,7 @@ function descargarLayoutOps() {
     var largo = Math.max.apply(null, columnas.map(function(c){ return c.length; }));
     var filas = [['Forma de pago', 'Instrumento monetario', 'Moneda', 'Pais', 'Quien paga']];
     for (var i = 0; i < largo; i++) filas.push(columnas.map(function(c){ return c[i] || ''; }));
-    var wsListas = XLSX.utils.aoa_to_sheet(filas);
+    var wsListas = hojaAoa(filas);
     var rango = function(letra, n){ return 'Listas!$' + letra + '$2:$' + letra + '$' + (n + 1); };
 
     // Hoja de catálogos (consulta)
@@ -19989,7 +20117,7 @@ function descargarLayoutOps() {
       var b = MONEDAS_BANXICO[f.codigo];
       cat.push([f.codigo, f.desc, f.codigo === '1' ? 'No aplica' : b ? 'Banxico, serie ' + b.serie + ' (automatico)' : 'Capturar en la columna "Tipo de cambio"']);
     });
-    var wsCat = XLSX.utils.aoa_to_sheet(cat);
+    var wsCat = hojaAoa(cat);
     wsCat['!cols'] = [{wch:12},{wch:50},{wch:44}];
 
     // Hoja de instrucciones
@@ -19997,7 +20125,7 @@ function descargarLayoutOps() {
       ['INSTRUCCIONES — Carga masiva de operaciones (PLD Pabellón M)'],[],
       ['1. Captura una operación por fila en la hoja "Operaciones". El encabezado queda fijo al desplazarte.'],
       ['2. Identifica al cliente por Num. Cliente (ej. CIN-0001) O por RFC. Basta con llenar UNA de las dos; si dejas Num. Cliente vacío se buscará por el RFC. El Nombre/Razon social es solo de referencia.'],
-      ['3. Fecha de pago: formato AAAA-MM-DD (ej. 2026-07-01).'],
+      ['3. Fecha de pago: formato DD/MM/AAAA (ej. 01/07/2026).'],
       ['4. Forma de pago, Instrumento monetario, Moneda, Quien paga y Pais de procedencia: elige el valor de la lista desplegable de cada celda. La hoja "Catalogos" tiene los codigos de consulta.'],
       ['5. Subtotal, IVA y Accesorios: montos en la moneda de la operación. El Total de operación se calcula solo (Subtotal + IVA + Accesorios).'],
       ['6. Los umbrales de identificación y aviso (Fr. V y Fr. XV) se calculan sobre el SUBTOTAL convertido a pesos.'],
@@ -20008,7 +20136,7 @@ function descargarLayoutOps() {
       ['8 ter. Pais de procedencia de los recursos: obligatorio cuando el instrumento es 10 - Transferencia Internacional (un pais distinto de Mexico); la columna R se pinta de amarillo y, sin el pais, la fila no se importa. Si el pais esta en las listas del GAFI, del Consejo de Seguridad o de regimenes fiscales preferentes, la operacion genera alerta (art. 41 fr. V).'],
       ['9. Borra la fila de ejemplo antes de cargar.']
     ];
-    var wsInst = XLSX.utils.aoa_to_sheet(inst);
+    var wsInst = hojaAoa(inst);
     wsInst['!cols'] = [{wch:110}];
 
     var wb = XLSX.utils.book_new();
@@ -20155,7 +20283,7 @@ function procesarExcel(data, fraccion, scrListo) {
       if (fechaVal instanceof Date) {
         fechaStr = fechaVal.getFullYear()+'-'+pad(fechaVal.getMonth()+1)+'-'+pad(fechaVal.getDate());
       } else if (fechaVal) {
-        fechaStr = String(fechaVal).trim();
+        fechaStr = fechaGuardar(String(fechaVal).trim(), 'iso');
         // Si viene como número Excel (días desde 1900)
         if (/^\d{5}$/.test(fechaStr)) {
           var d = XLSX.SSF.parse_date_code(parseInt(fechaStr));
@@ -20754,7 +20882,7 @@ function capGenerarConstancia(res){
   toast('Generando constancia...','i');
   cargarJsPDF(function(){
     if(!(window.jspdf && window.jspdf.jsPDF)){ toast('No se pudo cargar el generador PDF','e'); return; }
-    function san(s){ return String(s==null?'':s).replace(/[→⇒]/g,'->').replace(/[✓✔]/g,'OK').replace(/⚠/g,'!'); }
+    function san(s){ return fmtFechasTxt(String(s==null?'':s)).replace(/[→⇒]/g,'->').replace(/[✓✔]/g,'OK').replace(/⚠/g,'!'); }
     var doc = new window.jspdf.jsPDF({unit:'mm', format:'a4', orientation:'landscape'});
     var W = 297, cx = W/2;
     doc.setDrawColor(30,58,95); doc.setLineWidth(2); doc.rect(10,10,277,190);
@@ -20905,7 +21033,7 @@ function _generarXLSX() {
     function actividadTxt(c){ return actPFLabel(c.actividad_pf)||giroPMLabel(c.actividad_scian)||c.actividad||c.giro||''; }
     function alertasDe(c){ return (datos.alertas||[]).filter(function(a){ return (a.num_cliente&&String(a.num_cliente)===String(c.num_cliente))||(a.id_cliente_ref&&a.id_cliente_ref===c.id); }); }
     function hoja(cols, filas){
-      var ws = XLSX.utils.aoa_to_sheet([cols].concat(filas));
+      var ws = hojaAoa([cols].concat(filas));
       ws['!cols'] = cols.map(function(c){ return {wch: Math.max(12, String(c).length+2)}; });
       try {
         var rg = XLSX.utils.decode_range(ws['!ref']);
@@ -20999,7 +21127,7 @@ function _generarXLSX() {
     XLSX.utils.book_append_sheet(wb, hoja(colsAlt, filasAlt), 'Alertas');
 
     // ── HOJA 7: Info ──
-    var wsInfo = XLSX.utils.aoa_to_sheet([
+    var wsInfo = hojaAoa([
       ['Reporte de Clientes 360 - PLD Pabellón M'],
       ['Entidad', entNombre],
       ['Fecha de exportacion', fecha],
@@ -21106,7 +21234,7 @@ function _generarOpsLiqXLSX() {
     });
 
     var aoa = [cols].concat(filas);
-    var ws = XLSX.utils.aoa_to_sheet(aoa);
+    var ws = hojaAoa(aoa);
     ws['!cols'] = cols.map(function(c, i){
       var w = i===2 ? 40 : (i===21 ? 30 : (i===5 ? 28 : 16));
       return {wch: w};
@@ -21128,7 +21256,7 @@ function _generarOpsLiqXLSX() {
 
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Operaciones');
-    var wsInfo = XLSX.utils.aoa_to_sheet([
+    var wsInfo = hojaAoa([
       ['Entidad', entNombre],
       ['Fecha de exportacion', fecha],
       ['Total de operaciones', filas.length],
@@ -21148,7 +21276,7 @@ function _generarOpsLiqXLSX() {
 
 // Hoja XLSX con encabezado estilizado y anchos automaticos (reutilizable)
 function _xlsxHoja(cols, filas) {
-  var ws = XLSX.utils.aoa_to_sheet([cols].concat(filas));
+  var ws = hojaAoa([cols].concat(filas));
   ws['!cols'] = cols.map(function(c){ return {wch: Math.max(12, String(c).length+2)}; });
   try {
     var rg = XLSX.utils.decode_range(ws['!ref']);
@@ -21196,7 +21324,7 @@ function _generarAlertasXLSX() {
     var fecha = hoy();
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, _xlsxHoja(cols, filas), 'Alertas');
-    var wsInfo = XLSX.utils.aoa_to_sheet([
+    var wsInfo = hojaAoa([
       ['Reporte de Alertas - PLD Pabellón M'],
       ['Entidad', esConsolidada ? 'Todas las entidades' : (App.entidadActual.nombre||entId)],
       ['Fecha de exportacion', fecha],
@@ -21256,12 +21384,12 @@ function _generarHistorialXLSX(idCli) {
     });
     var fecha = hoy(), clientes = {};
     lista.forEach(function(h){ clientes[h.id_cliente_ref] = true; });
-    var wsH = XLSX.utils.aoa_to_sheet([cols].concat(filas));
+    var wsH = hojaAoa([cols].concat(filas));
     wsH['!cols'] = [17,14,34,12,22,22,12,12,12,14,10,50,60,10,40,40,40,26].map(function(w){ return { wch: w }; });
-    var wsP = XLSX.utils.aoa_to_sheet([colsP].concat(filasP));
+    var wsP = hojaAoa([colsP].concat(filasP));
     wsP['!cols'] = colsP.map(function(c, i){ return { wch: i === 2 ? 34 : Math.max(14, String(c).length + 2) }; });
     var cli = idCli ? (App.clientes || []).filter(function(c){ return String(c.id) === String(idCli); })[0] : null;
-    var wsInfo = XLSX.utils.aoa_to_sheet([
+    var wsInfo = hojaAoa([
       ['Historial del grado de riesgo y del perfil transaccional - PLD Pabellón M'],
       ['Fundamento', 'Art. 41 fr. IV de las Reglas de Caracter General de la LFPIORPI: registros historicos de las modificaciones en el grado de riesgo y en el perfil transaccional, conservados por al menos diez anios.'],
       [cli ? 'Cliente' : 'Entidad', cli ? nStr(cli.num_cliente) + ' — ' + nombreCliente(cli) : (esConsolidada ? 'Todas las entidades' : (App.entidadActual.nombre || entId))],
@@ -21318,8 +21446,8 @@ function pgBitacora() {
   setMain('<div class="phdr"><div><div class="ptit">Bitacora</div>'
     + '<div class="psub">Quien hizo que y cuando en la app: configuracion, expedientes, screening y alertas, operaciones y avisos (art. 2 fr. XI Ter)</div></div></div>'
     + '<div class="card"><div class="card-b"><div class="fgrid">'
-    + '<div class="fg"><label class="lbl">Desde</label><input class="inp" type="date" id="bit-desde" value="' + hace30 + '"></div>'
-    + '<div class="fg"><label class="lbl">Hasta</label><input class="inp" type="date" id="bit-hasta" value="' + hoy() + '"></div>'
+    + '<div class="fg"><label class="lbl">Desde</label>' + campoFecha('id="bit-desde"', hace30, 'iso') + '</div>'
+    + '<div class="fg"><label class="lbl">Hasta</label>' + campoFecha('id="bit-hasta"', hoy(), 'iso') + '</div>'
     + '<div class="fg"><label class="lbl">Grupo</label><select class="sel" id="bit-grupo"><option value="">Todos</option>'
     + BIT_GRUPOS.map(function(g){ return '<option value="' + g + '">' + g + '</option>'; }).join('') + '</select></div>'
     + '<div class="fg"><label class="lbl">Usuario</label><input class="inp" id="bit-usuario" placeholder="correo o nombre"></div>'
@@ -21331,7 +21459,7 @@ function pgBitacora() {
   renderBitacora();
 }
 function filtrosBitacora() {
-  var v = function(id){ var e = document.getElementById(id); return e ? e.value : ''; };
+  var v = function(id){ var e = document.getElementById(id); return e ? valorCampo(e) : ''; };
   return { desde: v('bit-desde'), hasta: v('bit-hasta'), grupo: v('bit-grupo'), usuario: v('bit-usuario'), texto: v('bit-texto') };
 }
 function htmlTablaBitacora(regs, max) {
@@ -21378,9 +21506,9 @@ function exportarBitacoraXLS(idCli) {
           b.grupo || '', b.accion || '', b.tipo_cambio || '', b.lista || '', b.objeto_nombre || '', nStr(b.num_cliente), b.objeto_id || '',
           b.resumen || '', bitTextoCambios(b), b.copia || ''];
       });
-      var ws = XLSX.utils.aoa_to_sheet([cols].concat(filas));
+      var ws = hojaAoa([cols].concat(filas));
       ws['!cols'] = [19,30,24,10,22,18,34,12,16,30,14,12,60,70,40].map(function(w){ return { wch: w }; });
-      var info = XLSX.utils.aoa_to_sheet([
+      var info = hojaAoa([
         ['Bitacora - PLD Pabellón M'],
         ['Fundamento', 'Art. 2 fr. XI Ter de las Reglas de Caracter General de la LFPIORPI: mecanismos automatizados verificables ante la autoridad.'],
         [cli ? 'Cliente' : 'Filtros', cli ? nStr(cli.num_cliente) + ' — ' + nombreCliente(cli) : ['Desde ' + (f.desde || '-'), 'hasta ' + (f.hasta || '-'), f.grupo ? 'grupo ' + f.grupo : 'todos los grupos', f.usuario ? 'usuario ' + f.usuario : '', f.texto ? 'texto "' + f.texto + '"' : ''].filter(Boolean).join(', ')],
@@ -21472,7 +21600,7 @@ function _finExpedientes(filas, esConsolidada, entId) {
   var fecha = hoy();
   var wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, _xlsxHoja(cols, filas), 'Expedientes');
-  var wsInfo = XLSX.utils.aoa_to_sheet([
+  var wsInfo = hojaAoa([
     ['Reporte de Expedientes - PLD Pabellón M'],
     ['Entidad', esConsolidada ? 'Todas las entidades' : (App.entidadActual.nombre||entId)],
     ['Fecha de exportacion', fecha],
