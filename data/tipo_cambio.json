@@ -1,7 +1,7 @@
 {
   "fuente": "BANXICO_DOF_SF60653",
-  "actualizado": "2026-12-24T20:01:42Z",
-  "total": 2550,
+  "actualizado": "2026-12-25T19:56:53Z",
+  "total": 2551,
   "tasas": {
     "2020-01-01": 18.8727,
     "2020-01-02": 18.8727,
@@ -2552,7 +2552,8 @@
     "2026-12-21": 19.9257,
     "2026-12-22": 20.0927,
     "2026-12-23": 19.9452,
-    "2026-12-24": 19.964
+    "2026-12-24": 19.964,
+    "2026-12-25": 19.9072
   },
   "nota_otras_monedas": "Tipos de cambio cruzados con base en el tipo de cambio FIX publicado por el Banco de México y en los tipos de cambio promedio de mercado para el euro, yen japonés, libra esterlina y yuan chino frente al dólar que da a conocer diariamente el Fondo Monetario Internacional (FMI).",
   "monedas": {
